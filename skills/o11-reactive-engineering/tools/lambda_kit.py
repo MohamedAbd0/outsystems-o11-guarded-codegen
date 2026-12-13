@@ -11,12 +11,13 @@ Nothing here talks to Studio: every function returns text.
     require_unset(expr, what)     C# guard: an expression is still empty
     require_resolved(expr, what)  C# check: an expression parsed and resolved after you set it
     replace_once(target, old, new, what)  C# swap of a unique marker in a style sheet
+    append_once(target, text, what)       C# that adds text (a CSS rule) unless it is already there
     remove_client_action(name)    C# guarded delete of an unused, non-public client action
     layout(action)                C# that arranges an action's nodes as a tree (moves nodes only)
     combine(*lambdas)             several full lambdas -> one, each stage in its own scope
     lint(code)                    house rules on the emitted text; [] means clean
     compile_check(code)           variant that only compiles: runs nothing, saves nothing
-    dry_run(code)                 variant that runs in memory, returns TrueChange, saves nothing
+    dry_run(code)                 variant that runs in memory, returns the validator's messages, saves nothing
 
 Command line, for a lambda already saved to a file (FILE may be - for stdin):
 
@@ -112,7 +113,7 @@ def require_resolved(expression, what):
     """C# check to place right after setting an expression: throw if it did not parse or resolve.
 
     Setting a broken expression does not fail by itself: it is stored as invalid and only
-    TrueChange reports it. A null Type is how the model marks that.
+    the validator reports it. A null Type is how the model marks that.
     """
     not_set = cs("(not set)")
     return (
@@ -125,7 +126,8 @@ def replace_once(target, old, new, what):
     """C# statements that swap a unique text marker inside a style sheet (or other text) property.
 
     `target` is a C# lvalue such as `theme.StyleSheet`. Throws when the marker is missing
-    (already patched or edited by hand) or not unique.
+    (already patched or edited by hand) or not unique. Write a theme's style sheet once per
+    lambda: see append_once.
     """
     if not isinstance(target, str) or not _LVALUE.fullmatch(target):
         raise ValueError("target must be a dotted C# lvalue such as theme.StyleSheet")
@@ -141,6 +143,33 @@ def replace_once(target, old, new, what):
         "    if (rAt < 0 || rText.IndexOf(rMarker, rAt + 1, StringComparison.Ordinal) >= 0)\n"
         f"        throw new Exception({cs('Marker missing or not unique: ' + what)});\n"
         f"    {target} = rText.Substring(0, rAt) + {cs(new)} + rText.Substring(rAt + rMarker.Length);\n"
+        "}"
+    )
+
+
+def append_once(target, text, what):
+    """C# statements that add `text` (a CSS rule, say) to the end of a text property, once.
+
+    `target` is a C# lvalue such as `theme.StyleSheet`. Throws when the text is already
+    there, so a second run refuses instead of adding it twice. Line endings are ignored in
+    that comparison, because a saved style sheet may not keep the ones you wrote.
+
+    Write a theme's style sheet once per lambda. Inside the lambda that changed it, a theme
+    keeps returning its old text (run on Studio), so a second append_once or replace_once
+    on it would be built from text without the first. Join the rules into one `text`;
+    lint() reports a second write.
+    """
+    if not isinstance(target, str) or not _LVALUE.fullmatch(target):
+        raise ValueError("target must be a dotted C# lvalue such as theme.StyleSheet")
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("the text to add must not be empty")
+    return (
+        "{\n"
+        f"    var aText = {target} ?? \"\";\n"
+        f"    var aNew = {cs(text.strip())};\n"
+        "    if (aText.Replace(\"\\r\", \"\").IndexOf(aNew.Replace(\"\\r\", \"\"), StringComparison.Ordinal) >= 0)\n"
+        f"        throw new Exception({cs('Already present: ' + what)});\n"
+        f"    {target} = (aText.Length == 0 ? \"\" : aText.TrimEnd() + \"\\n\") + aNew + \"\\n\";\n"
         "}"
     )
 
@@ -271,9 +300,11 @@ def dry_run(lambda_code):
 
 _STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
 _CREATED = re.compile(r'\.(Create\w+)(?:<[^<>]*>)?\(\s*("(?:[^"\\]|\\.)*")?')
-_UNNAMED = {"CreateWidget", "CreateBlock", "CreateScreen", "CreateScreenAction", "CreateClientAction",
-            "CreateInputParameter", "CreateOutputParameter", "CreateLocalVariable"}
+_VALUES = {"CreateInputParameter", "CreateOutputParameter", "CreateLocalVariable"}
+_UNNAMED = _VALUES | {"CreateWidget", "CreateBlock", "CreateScreen", "CreateScreenAction", "CreateClientAction"}
 _NAMED = _UNNAMED | {"CreateEvent", "CreateNode", "CreateDataAction", "CreateServerAction", "CreateStructure"}
+# An input or variable may be called after the plain thing it carries; a widget or action may not.
+_PLAIN_VALUES = {"Label", "Text", "Value", "Icon", "Image", "Link", "List", "Item"}
 _GENERIC = re.compile(
     r"(?:New)?(?:Container|Expression|Text|Button|Link|List|ListItem|Item|If|Input|Label|Icon|Image|Block|WebBlock|"
     r"Screen|Action|ClientAction|ScreenAction|ServerAction|Variable|Var|Parameter|Param|Event|Node|Assign|Widget|"
@@ -281,27 +312,73 @@ _GENERIC = re.compile(
 _NODE_OWNER = re.compile(r"\b(\w+)\.CreateNode<")
 _LAID_OUT = re.compile(r"var lNodes = (\w+)\.Nodes")
 _LABELLED = re.compile(r"var (\w+) = \w+\.CreateNode<[^<>]*I(?:If|Assign)Node>")
-_CUSTOM_CODE = (("IJavaScriptNode", "a JavaScript node"), ("IAdvancedHtml", "an Advanced HTML widget"),
-                ("CreateScript", "a Script"), (".JavaScript =", "JavaScript text"))
+_CUSTOM_CODE = ((r"(?i)javascript", "JavaScript"), ("IAdvancedHtml", "an Advanced HTML widget"), ("CreateScript", "a Script"))
+_BANNED = ((r"(?<![\w.])eSpace\s*\.\s*Save\s*\(", "eSpace.Save(", "the host saves; the lambda must not"),
+           (r"(?<![\w.])Console\s*\.", "Console.", "the sandbox rejects Console"),
+           (r"(?<![\w.])System\s*\.", "System.", "the sandbox rejects System.-qualified names; "
+                                                "write .NET types with no namespace, e.g. Dictionary, StringComparison"))
 
 
-def lint(lambda_code, allow_custom_code=False):
+def _stages(code):
+    """The stages of a combine()d lambda, whose body is nothing but { } blocks; otherwise the code itself.
+
+    Each stage is its own C# scope and may reuse another's variable names, so the rules that
+    go by variable name (layout, Label) are checked one stage at a time.
+    """
+    inner = code[len(HEAD):-1] if code.startswith(HEAD) else code
+    stages, depth, start = [], 0, 0
+    for at, char in enumerate(inner):
+        if char == "{":
+            if depth == 0:
+                start = at
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                stages.append(inner[start:at + 1])
+        elif depth == 0 and not char.isspace():
+            return [code]
+    return stages or [code]
+
+
+def _returns_early(code):
+    """True when a `return` sits in the lambda's own body, not inside a nested lambda."""
+    nested = []  # one flag per open brace: does it open a nested lambda body?
+    for token in re.finditer(r"=>\s*\{|[{}]|\breturn\b", code[len(HEAD):]):
+        text = token.group()
+        if text == "}":
+            if nested:
+                nested.pop()
+        elif text == "return":
+            if not any(nested):
+                return True
+        else:
+            nested.append(text != "{")
+    return False
+
+
+_SHEET_WRITE = re.compile(r"(?<![\w.])([A-Za-z_]\w*(?:\.\w+)*\.StyleSheet)\s*=(?!=)")
+
+
+def lint(lambda_code, allow_custom_code=False, keep_layout=()):
     """Problems in an emitted lambda, as a list of sentences. An empty list means clean.
 
-    Checks the host contract (envelope, no Save, no Console or System.-qualified names) and
-    the house rules: every created element has a short name that says what it is for; no
-    JavaScript or custom HTML unless the user approved it (`allow_custom_code=True`); every
-    action that gets nodes is arranged with layout(); every If and Assign node has a Label.
+    Checks the host contract (envelope, no Save, no early return, no Console or
+    System.-qualified names) and the house rules: every created element has a short name
+    that says what it is for; no JavaScript or custom HTML unless the user approved it
+    (`allow_custom_code=True`); every action that gets nodes is arranged with layout();
+    every If and Assign node has a Label; no style sheet is written twice. `keep_layout` names the C# variables of actions
+    someone arranged by hand and the user asked not to rearrange.
     """
     problems = []
     if not lambda_code.startswith(HEAD) or not lambda_code.endswith("}"):
         problems.append("The code must start with 'eSpace => {' and end with '}' with nothing after it.")
     code = _STRING.sub('""', lambda_code)
-    for banned, why in (("eSpace.Save(", "the host saves; the lambda must not"),
-                        ("Console.", "the sandbox rejects Console"),
-                        ("System.", "the sandbox rejects System.-qualified names; write the type unqualified")):
-        if re.search(r"(?<![\w.])" + re.escape(banned), code):
+    for pattern, banned, why in _BANNED:
+        if re.search(pattern, code):
             problems.append(f"Remove {banned} ({why}).")
+    if _returns_early(code):
+        problems.append("Remove the early return: it skips the host's save and every later stage. Throw, or wrap the edits in an if.")
     for created in _CREATED.finditer(lambda_code):
         method, literal = created.group(1), created.group(2)
         if literal is None:
@@ -310,20 +387,29 @@ def lint(lambda_code, allow_custom_code=False):
             continue
         if method not in _NAMED:
             continue
-        name = json.loads(literal)
+        try:
+            name = json.loads(literal)
+        except ValueError:
+            problems.append(f"Name {literal}: write the name as a plain literal, with no escapes.")
+            continue
         if not re.fullmatch(r"[A-Z][A-Za-z0-9]*", name) or len(name) > 40:
             problems.append(f"Name {name!r}: use a short PascalCase name.")
-        elif _GENERIC.fullmatch(name):
+        elif _GENERIC.fullmatch(name) and not (method in _VALUES and name in _PLAIN_VALUES):
             problems.append(f"Name {name!r} says what the element is, not what it is for.")
     if not allow_custom_code:
         for marker, what in _CUSTOM_CODE:
-            if marker in code:
+            if re.search(marker, code):
                 problems.append(f"The lambda adds {what}. Use native widgets and actions; custom code needs the user's explicit approval.")
-    for owner in sorted(set(_NODE_OWNER.findall(code)) - set(_LAID_OUT.findall(code))):
-        problems.append(f"Action '{owner}' gets nodes but no layout({owner!r}): its flow would be left stacked.")
-    for node in _LABELLED.findall(code):
-        if not re.search(rf"\b{node}\.Label\s*=", code):
-            problems.append(f"Node '{node}' has no Label: an If or Assign shows only its Label, so say what it decides or sets.")
+    for target in sorted(set(_SHEET_WRITE.findall(code))):
+        if len(re.findall(rf"(?<![\w.]){re.escape(target)}\s*=(?!=)", code)) > 1:
+            problems.append(f"{target} is written more than once: a theme's style sheet does not read back inside "
+                            "the lambda, so a later write drops an earlier one. Join the rules and write once.")
+    for stage in _stages(code):
+        for owner in sorted(set(_NODE_OWNER.findall(stage)) - set(_LAID_OUT.findall(stage)) - set(keep_layout)):
+            problems.append(f"Action '{owner}' gets nodes but no layout({owner!r}): its flow would be left stacked.")
+        for node in _LABELLED.findall(stage):
+            if not re.search(rf"\b{node}\.Label\s*=", stage):
+                problems.append(f"Node '{node}' has no Label: an If or Assign shows only its Label, so say what it decides or sets.")
     return problems
 
 
@@ -333,16 +419,15 @@ def main(argv):
         sys.stderr.write("usage: lambda_kit.py {lint|compile-check|dry-run} FILE   (FILE may be - for stdin)\n")
         return 2
     try:
-        source = sys.stdin.read() if argv[2] == "-" else open(argv[2], encoding="utf-8").read()
-        if argv[1] == "lint":
-            problems = lint(source)
-            sys.stdout.write("".join(problem + "\n" for problem in problems) or "clean\n")
-            return 1 if problems else 0
-        sys.stdout.write(modes[argv[1]](source))
+        # Bytes both ways: the console's own encoding must not touch Arabic text or add a newline.
+        source = (sys.stdin.buffer.read() if argv[2] == "-" else open(argv[2], "rb").read()).decode("utf-8-sig")
+        problems = lint(source) if argv[1] == "lint" else []
+        text = ("".join(problem + "\n" for problem in problems) or "clean\n") if argv[1] == "lint" else modes[argv[1]](source)
+        sys.stdout.buffer.write(text.encode("utf-8"))
+        return 1 if problems else 0
     except (OSError, ValueError) as error:
         sys.stderr.write(f"{error}\n")
         return 2
-    return 0
 
 
 if __name__ == "__main__":

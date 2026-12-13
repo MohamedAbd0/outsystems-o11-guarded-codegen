@@ -11,7 +11,15 @@ BEFORE and AFTER are folders you fill from the Service Studio MCP:
 
 A new error fails. A new warning is listed. A protected file that differs or is missing fails.
 Diagnostics are matched by element, rule and detail, never by count, so an old error that
-was swapped for a new one is still caught. Python 3.9+, standard library.
+was swapped for a new one is still caught.
+
+When AFTER's messages.json is an applyModelApiCode response, the run must have finished:
+"DRYRUN", or a saved candidate. A run stopped by a guard or a crash is refused (exit 2),
+because its diagnostics describe a model the lambda never finished editing. After a dry run
+nothing was saved, so protected files need not be in AFTER; those that are get compared.
+
+Exit code 0 passed, 1 new error or protected element changed, 2 unusable input.
+Python 3.9+, standard library.
 """
 import argparse
 from collections import Counter
@@ -22,21 +30,38 @@ import sys
 MESSAGES = "messages.json"
 
 
-def diagnostics(folder):
-    """Counter of (severity, element, rule, detail), plus a readable location for each."""
-    data = json.loads((Path(folder) / MESSAGES).read_text(encoding="utf-8"))
-    messages = data.get("validationMessages") if isinstance(data, dict) else None
-    if not isinstance(messages, list):
+def response(folder):
+    """The parsed messages.json of a folder: a JSON object with a validationMessages list."""
+    data = json.loads((Path(folder) / MESSAGES).read_text(encoding="utf-8-sig"))
+    if not isinstance(data, dict) or not isinstance(data.get("validationMessages"), list):
         raise ValueError(f"{folder}/{MESSAGES} has no validationMessages list")
+    return data
+
+
+def is_dry_run(folder, data):
+    """True for a dry run, False for anything else usable; a run that did not finish raises."""
+    if "exceptionMessage" not in data:  # getValidationMessages, not an apply
+        return False
+    stopped = data["exceptionMessage"] or ""
+    if stopped != "DRYRUN" and (stopped or not data.get("mutatedOmlPath")):
+        raise ValueError(f"{folder}/{MESSAGES} is a run that did not finish: "
+                         + (str(stopped) or "empty message and nothing saved, so the runner crashed"))
+    return stopped == "DRYRUN"
+
+
+def diagnostics(folder, data):
+    """Counter of (severity, element, rule, detail), plus a readable location for each."""
     found, where = Counter(), {}
-    for message in messages:
+    for message in data["validationMessages"]:
+        if not isinstance(message, dict):
+            raise ValueError(f"{folder}/{MESSAGES}: every message must be a JSON object")
         element = message.get("ownerKey") or message.get("ownerPath")
         severity = str(message.get("type", "")).lower()
         if not element or not message.get("id") or severity not in {"error", "warning", "info"}:
             raise ValueError(f"{folder}/{MESSAGES}: a message needs ownerKey or ownerPath, id and type")
-        identity = (severity, element, message["id"], message.get("detail") or message.get("message") or "")
+        identity = (severity, str(element), str(message["id"]), str(message.get("detail") or message.get("message") or ""))
         found[identity] += 1
-        where[identity] = message.get("ownerPath") or element
+        where[identity] = str(message.get("ownerPath") or element)
     return found, where
 
 
@@ -50,8 +75,10 @@ def _lines(path):
 def compare(before, after):
     """(errors, warnings, resolved) as lists of sentences."""
     before, after = Path(before), Path(after)
-    old, _ = diagnostics(before)
-    new, where = diagnostics(after)
+    result = response(after)
+    dry_run = is_dry_run(after, result)
+    old, _ = diagnostics(before, response(before))
+    new, where = diagnostics(after, result)
     errors, warnings = [], []
     for identity, count in sorted((new - old).items()):
         severity, _, rule, detail = identity
@@ -63,7 +90,8 @@ def compare(before, after):
             continue
         twin = after / path.name
         if not twin.is_file():
-            errors.append(f"protected element missing after the change: {path.name}")
+            if not dry_run:
+                errors.append(f"protected element missing after the change: {path.name}")
             continue
         was, now = _lines(path), _lines(twin)
         if was != now:
@@ -81,6 +109,7 @@ if __name__ == "__main__":
         errors, warnings, resolved = compare(args.before, args.after)
     except (OSError, ValueError) as exc:
         cli.exit(2, f"Invalid input: {exc}\n")
-    print(json.dumps({"passed": not errors, "errors": errors, "warnings": warnings, "resolved": resolved},
-                     indent=2, ensure_ascii=False))
+    report = json.dumps({"passed": not errors, "errors": errors, "warnings": warnings, "resolved": resolved},
+                        indent=2, ensure_ascii=False)
+    sys.stdout.buffer.write((report + "\n").encode("utf-8"))  # bytes: Arabic details survive any console
     sys.exit(1 if errors else 0)

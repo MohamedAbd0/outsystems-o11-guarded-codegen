@@ -1,11 +1,14 @@
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from lambda_kit import (body, choose, combine, compile_check, cs, dry_run, find, layout, lint, os_literal,
-                        os_text, remove_client_action, replace_once, require_resolved, require_unset)
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+from lambda_kit import (append_once, body, choose, combine, compile_check, cs, dry_run, find, layout, lint,
+                        os_literal, os_text, remove_client_action, replace_once, require_resolved, require_unset)
 
 
 class QuotingTests(unittest.TestCase):
@@ -21,6 +24,10 @@ class QuotingTests(unittest.TestCase):
 
     def test_outsystems_literal_keeps_line_breaks_out_of_the_literal(self):
         self.assertEqual(os_literal("one\r\ntwo"), '"one" + NewLine() + "two"')
+        self.assertEqual(os_literal("one\rtwo"), '"one" + NewLine() + "two"')  # a lone CR is a line break too
+
+    def test_cs_escapes_the_unicode_line_separators(self):
+        self.assertEqual(cs("a\u2028b\u2029c"), '"a\\u2028b\\u2029c"')
 
     def test_nested_layers(self):
         # The C# string carries the OutSystems literal unchanged.
@@ -75,6 +82,33 @@ class ReplaceOnceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             replace_once("theme.StyleSheet", "", "x", "nothing")
 
+    def test_a_marker_that_occurs_twice_is_refused(self):
+        code = replace_once("theme.StyleSheet", ".badge{display:none}", "", "hidden badge")
+        self.assertIn("if (rAt < 0 || rText.IndexOf(rMarker, rAt + 1, StringComparison.Ordinal) >= 0)", code)
+
+
+class AppendOnceTests(unittest.TestCase):
+    def test_refuses_a_second_run_before_it_writes(self):
+        code = append_once("theme.StyleSheet", ".track-card{padding:16px}", "track card rule")
+        self.assertLess(code.index('throw new Exception("Already present: track card rule")'), code.index("theme.StyleSheet = "))
+        self.assertIn('var aNew = ".track-card{padding:16px}";', code)
+        self.assertIn('aText.Replace("\\r", "").IndexOf(aNew.Replace("\\r", ""), StringComparison.Ordinal) >= 0', code)
+        self.assertEqual(lint("eSpace => {\n" + code + "\n}"), [])
+
+    def test_lint_reports_a_style_sheet_written_twice(self):
+        once = append_once("theme.StyleSheet", ".a{}", "a")
+        again = replace_once("theme.StyleSheet", ".b{}", "", "b")
+        other = append_once("card.StyleSheet", ".c{}", "c")
+        self.assertEqual(lint(combine("eSpace => {\n" + once + "\n}", "eSpace => {\n" + other + "\n}")), [])
+        problems = lint(combine("eSpace => {\n" + once + "\n}", "eSpace => {\n" + again + "\n}"))
+        self.assertEqual(len(problems), 1)
+        self.assertIn("theme.StyleSheet is written more than once", problems[0])
+
+    def test_rejects_unsafe_target_and_empty_text(self):
+        for target, text in (("theme.StyleSheet; eSpace.Delete()", ".a{}"), ("theme.StyleSheet", "  ")):
+            with self.assertRaises(ValueError):
+                append_once(target, text, "x")
+
 
 class GuardTests(unittest.TestCase):
     def test_choose_quotes_both_values(self):
@@ -90,8 +124,13 @@ class GuardTests(unittest.TestCase):
             find("not a name", "x", "y", "z")
 
     def test_expression_checks(self):
-        self.assertIn("title.Value != null", require_unset("title.Value", "Title"))
-        self.assertIn("title.Value.Type == null", require_resolved("title.Value", "Title"))
+        # Exact text: an inverted condition here would overwrite hand edits or pass broken expressions.
+        self.assertEqual(require_unset("title.Value", "Title"),
+                         'if (title.Value != null && !string.IsNullOrEmpty(title.Value.Text) && title.Value.Text != "\\"\\"")\n'
+                         '    throw new Exception("Title already has a value: " + title.Value.Text);')
+        self.assertEqual(require_resolved("title.Value", "Title"),
+                         'if (title.Value == null || title.Value.Type == null)\n'
+                         '    throw new Exception("Title did not resolve: " + (title.Value == null ? "(not set)" : title.Value.Text));')
 
     def test_delete_refuses_before_it_deletes(self):
         code = remove_client_action("LegacyPlay")
@@ -99,6 +138,8 @@ class GuardTests(unittest.TestCase):
             self.assertLess(code.index(guard), code.index(".Delete()"))
         self.assertEqual(code.count(".Delete()"), 1)
         self.assertIn("eSpace.GetAllDescendantsOfType<OutSystems.Model.Logic.Nodes.IExecuteClientActionNode>", code)
+        for refusal in ("if (dOld[0].Public) throw", "if (dOld[0].Function) throw", "if (dCalls > 0) throw"):
+            self.assertIn(refusal, code)
 
 
 class LayoutTests(unittest.TestCase):
@@ -114,6 +155,13 @@ class LayoutTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             layout("save; eSpace")
 
+    def test_layout_keeps_the_true_branch_straight_and_stops_on_loops(self):
+        code = layout("save")
+        for line in ("if (lNode == null || lPath.Contains(lNode)) return;",  # a back edge ends the walk
+                     "lMain = lIf.TrueTarget;", "lSides.Add(lIf.FalseTarget);",
+                     "lVisit(lMain, lHere, lR + 1);", "lVisit(lSide, lRight + 1, lR + 1);"):
+            self.assertIn(line, code)
+
 
 class WrapperTests(unittest.TestCase):
     code = 'eSpace => {\n    var x = 1;\n}'
@@ -127,6 +175,32 @@ class WrapperTests(unittest.TestCase):
         self.assertTrue(dry.endswith("}"))
 
 
+class CommandLineTests(unittest.TestCase):
+    tool = str(ROOT / "tools" / "lambda_kit.py")
+
+    def run_tool(self, mode, text, **env):
+        return subprocess.run([sys.executable, self.tool, mode, "-"], input=text.encode("utf-8"),
+                              capture_output=True, env=dict(os.environ, **env))
+
+    def test_exit_codes(self):
+        self.assertEqual(self.run_tool("lint", 'eSpace => {\n}').returncode, 0)
+        self.assertEqual(self.run_tool("lint", 'eSpace => {\neSpace.Save(p);\n}').returncode, 1)
+        self.assertEqual(self.run_tool("dry-run", "not a lambda").returncode, 2)
+
+    def test_each_mode_emits_its_own_wrapper(self):
+        self.assertTrue(self.run_tool("compile-check", 'eSpace => {\n}').stdout.endswith(b'throw new Exception("COMPILED");\n}'))
+        self.assertTrue(self.run_tool("dry-run", 'eSpace => {\n}').stdout.endswith(b'throw new Exception("DRYRUN");\n}'))
+
+    def test_arabic_and_a_byte_order_mark_survive_any_console_encoding(self):
+        code = 'eSpace => {\nbadge.SetValue("\\"صريح\\"");\n}'
+        run = self.run_tool("dry-run", "\ufeff" + code, PYTHONIOENCODING="cp1252")
+        self.assertEqual(run.stdout.decode("utf-8"), dry_run(code))
+
+    def test_the_shipped_lambda_keeps_the_host_contract(self):
+        listing = (ROOT / "tools" / "list_blocks.cs").read_bytes().decode("utf-8")
+        self.assertEqual(lint(listing), [])
+
+
 class LintTests(unittest.TestCase):
     def problems(self, statements, **options):
         return lint("eSpace => {\n" + statements + "\n}", **options)
@@ -136,15 +210,20 @@ class LintTests(unittest.TestCase):
 
     def test_names_say_what_the_element_is_for(self):
         for bad in ('card.CreateWidget<X.IContainer>();', 'card.CreateWidget<X.IContainer>("Container2");',
-                    'flow.CreateBlock("my block");', 'card.CreateLocalVariable("Temp");'):
+                    'flow.CreateBlock("my block");', 'card.CreateLocalVariable("Temp");',
+                    'card.CreateWidget<X.IExpression>("Label");', 'card.CreateInputParameter("Text2");',
+                    'card.CreateWidget<X.IButton>("Play\\x41");'):  # an escape is reported, not a crash
             with self.subTest(bad=bad):
                 self.assertEqual(len(self.problems(bad)), 1)
         # an expression is not a name
         self.assertEqual(self.problems('stop.CreateAssignment("IsPlaying", "False");'), [])
+        # an input or variable may be named after the plain thing it carries
+        self.assertEqual(self.problems('card.CreateInputParameter("Label");\ncard.CreateLocalVariable("Value");'), [])
 
     def test_custom_code_needs_approval(self):
         for bad in ("var js = act.CreateNode<N.IJavaScriptNode>(\"RunScript\");\n" + layout("act"),
-                    'var html = card.CreateWidget<X.IAdvancedHtml>("RawMarkup");'):
+                    'var html = card.CreateWidget<X.IAdvancedHtml>("RawMarkup");',
+                    'card.SetOnRenderJavascript("alert(1)");', 'card.JavaScript="alert(1)";'):
             with self.subTest(bad=bad):
                 self.assertEqual(len(self.problems(bad)), 1)
                 self.assertEqual(self.problems(bad, allow_custom_code=True), [])
@@ -155,10 +234,26 @@ class LintTests(unittest.TestCase):
         nodes = 'var begin = save.CreateNode<N.IStartNode>();\nvar check = save.CreateNode<N.IIfNode>();'
         self.assertEqual(len(self.problems(nodes)), 2)  # no layout, no label
         self.assertEqual(self.problems(nodes + '\ncheck.Label = "HasTitle";\n' + layout("save")), [])
+        # an action the user asked not to rearrange is exempt from layout, never from Labels
+        self.assertEqual(len(self.problems(nodes, keep_layout=("save",))), 1)
+
+    def test_one_stage_cannot_hide_the_gaps_of_another(self):
+        def stage(extra):
+            return ('eSpace => {\nvar save = card.CreateScreenAction("SaveTrack");\n'
+                    'var check = save.CreateNode<N.IIfNode>();\n' + extra + '\n}')
+        good, bad = stage('check.Label = "HasTitle";\n' + layout("save")), stage("")
+        self.assertEqual(lint(good), [])
+        self.assertEqual(lint(combine(good, good)), [])
+        self.assertEqual(len(lint(combine(good, bad, good))), 2)  # same variable names, separate scopes
 
     def test_host_contract(self):
         self.assertTrue(lint("eSpace => {\n}\n"))  # trailing newline
         self.assertEqual(len(self.problems("eSpace.Save(path);")), 1)
+        self.assertEqual(len(self.problems("eSpace . Save (path);")), 1)
+        # an early return skips the host's save; a return inside a nested lambda does not
+        self.assertEqual(len(self.problems("if (flow == null) return;")), 1)
+        self.assertEqual(self.problems("Action<int> skip = count => { if (count > 0) return; };"), [])
+        self.assertEqual(self.problems(layout("save")), [])
         self.assertEqual(len(self.problems("System.IO.File.Delete(path);")), 1)
         self.assertEqual(self.problems("var t = OutSystems.Model.Logic.Nodes.IStartNode;"), [])
 

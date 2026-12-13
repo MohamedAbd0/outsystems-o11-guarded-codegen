@@ -2,8 +2,6 @@
 
 How a design becomes OutSystems widgets, blocks, events and action flows, following the house rules in `SKILL.md`. The complete worked example is `examples/build_track_card.py`: read it next to this guide.
 
-Statements marked *(checked)* were run on Service Studio 11 in December 2026, in memory with a final throw. Re-check them on a different Studio version with a dry run.
-
 ## 1. Map the design to native elements
 
 Start from the frame or mock-up: note each visible part, what the user can do with it, and its empty, loading and failure states. Then choose a native element for each part.
@@ -23,11 +21,11 @@ Start from the frame or mock-up: note each visible part, what the user can do wi
 | Table | `ITableRecords` | |
 | File picker | `IUpload` | |
 | A group used in more than one place | A block and `IMobileBlockInstanceWidget` | Section 2 |
-| Colours, spacing, typography | CSS classes in the theme | `replace_once("theme.StyleSheet", ...)` |
+| Colours, spacing, typography | CSS classes in the theme | One `append_once("theme.StyleSheet", rules, ...)` for new rules, `replace_once(...)` to change one; one write per theme per lambda |
 
 Container, Expression, Button, List and block instance were run on Studio *(checked)*; the other rows come from the API reference, so let the compile check confirm their members before relying on them.
 
-The widget types live in `ServiceStudio.Plugin.NRWidgets`, except `ITextWidget`, `IIfWidget` and `IMobileBlockInstanceWidget`, which are in `OutSystems.Model.UI.Mobile.Widgets`. Write them fully qualified: a bare `IExpression` binds to a different type with the same name and takes the runner down without a compile error.
+The widget types live in `ServiceStudio.Plugin.NRWidgets`, except `ITextWidget`, `IIfWidget` and `IMobileBlockInstanceWidget`, which are in `OutSystems.Model.UI.Mobile.Widgets`. Write them fully qualified: a bare `IExpression` is a different type with the same name. The compile check usually catches it; the vendor reference records cases where it takes the runner down instead.
 
 When a part has no native element (drawing on a canvas, the microphone, a third-party widget), do not reach for a JavaScript node or Advanced HTML. Tell the user which part it is and what the options are. Custom code enters a generator only after they say yes, and then the generator's tests call `lint(code, allow_custom_code=True)` so the exception is visible.
 
@@ -68,7 +66,7 @@ Decide who owns each piece of state before generating. The block owns what only 
 - Pass the name when creating: `CreateWidget<...IButton>("PlayButton")`. An unnamed widget shows up in Studio as `Button`, `Button2`, …
 - `CreateNode<T>("Name")` names call and trigger nodes. For If and Assign nodes the argument is ignored *(checked)*: set `.Label`.
 - Names are identities. Tests, expressions and other modules refer to them, so a second run of the generator must produce the same names. Never build a name from a counter or a position.
-- Creating something whose name is taken does not fail: the API silently returns `TrackCard2` *(checked)*. Look for the name first and throw.
+- Creating something whose name is taken does not fail: the API silently returns `TrackCard2` *(checked)*. Look for the name first and throw. Widget names are shared across widget types: a second `PlayButton`, even a Container, comes back as `PlayButton2` *(checked)*, so comparing the returned `.Name` with the one you asked for catches it too.
 
 ## 4. Widget trees
 
@@ -91,7 +89,7 @@ use.EventHandlers.Single(link => link.Event == playRequested).Handler = handler;
 ```
 
 - An instance already has one `EventHandlers` entry for each event of its block, with no handler *(checked)*. Find it and set `Handler`; there is nothing to create.
-- If the event has inputs, pass them to the handler with `SetArgumentValue(handlerInput, "EventInputName")`: on the instance, the expression is written in the handler's scope, so it is the event input's name.
+- If the event has inputs, pass them on from that same `EventHandlers` entry: `entry.SetArgumentValue(handlerInput, "EventInputName")`. The expression is written in the handler's scope, so it is the event input's name.
 - A button raises a block event directly: `button.OnClick.Destination = blockEvent`, then `button.OnClick.SetArgumentValue(eventInput, rowExpression)` *(checked)*. Do not add an action whose only job is to trigger the event. Use an action when there is logic, as `TogglePlay` has. When a click, a lifecycle event or a block event handler runs an action, it must be a screen action of the same screen or block: the API refuses a module client action there *(checked)*. Call the module action from a screen action.
 - Keep the real type of identifiers. Read `.DataType` from the existing parameter instead of assuming Integer or Text; compare types with `.Equals`.
 
@@ -119,7 +117,7 @@ wasPlaying.FalseTarget = play;
 - Connect with the `Target` properties and let `layout()` place everything. Mixing manual connections with the `Below`/`ToTheRightOf` helpers has crashed the runner.
 - Give every If both branches and make every path reach an End. The dry run reports a missing connector as an error on that node.
 - `lint()` reports an action that gets nodes without a `layout()`, and an If or Assign without a Label. Two unlabelled Ifs both show as `If` in Studio and in diagnostics.
-- `layout()` moves every node it can reach. Before adding nodes to an action that someone arranged by hand, ask the user whether the whole flow may be laid out again.
+- `layout()` moves every node it can reach. Before adding nodes to an action that someone arranged by hand, ask the user whether the whole flow may be laid out again. If they say no, leave `layout()` out and give each new node a free spot beside the node it follows: `added.HorizontalPosition = previous.HorizontalPosition + 1800; added.VerticalPosition = previous.VerticalPosition;`. Then tell `lint()` which action keeps its drawing: `lint(code, keep_layout=("actionVariable",))`. Labels are still required.
 
 ## 6. Changing what already exists
 

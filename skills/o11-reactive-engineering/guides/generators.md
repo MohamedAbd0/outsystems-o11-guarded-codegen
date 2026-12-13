@@ -1,10 +1,8 @@
 # Writing generators
 
-A generator is a Python file that prints one C# lambda, `eSpace => { ... }`, for `applyModelApiCode`. Python owns the inputs, the quoting and the tests; the lambda owns the lookups, the guards and the edits. The generator never calls the MCP, saves, merges or publishes: its output is text that gets read and checked first.
+A generator never calls the MCP, saves, merges or publishes: its output is text that gets read and checked first.
 
-Write a generator when the edit repeats, carries many literal values (labels, CSS, data), must be applied again after a reset, or needs offline tests. For a one-off change to two properties, write the lambda by hand.
-
-Statements marked *(checked)* were run on Service Studio 11 in December 2026, in memory with a final throw.
+Write a generator when the edit repeats, carries many literal values (labels, CSS, data) or must be applied again after a reset. For a one-off change to a property or two, write the lambda by hand: it still goes through `lint`, the compile check and the dry run.
 
 ## File shape
 
@@ -14,9 +12,7 @@ Statements marked *(checked)* were run on Service Studio 11 in December 2026, in
 Repeat runs refuse: a label that already has a value stops the patch.
 """
 import sys
-from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parent / "tools"))  # the folder that holds lambda_kit.py
-from lambda_kit import choose, combine, cs, find, lint, replace_once, require_resolved, require_unset
+from lambda_kit import choose, combine, cs, find, lint, replace_once, require_resolved, require_unset  # lambda_kit.py sits next to this file
 
 UI = "ServiceStudio.Plugin.NRWidgets."
 BLOCK = "OutSystems.Model.UI.Mobile.IMobileBlock"
@@ -66,8 +62,9 @@ if __name__ == "__main__":
 - Write bytes, not `print`: the code must end with `}` and nothing after it, and Arabic must survive whatever encoding the console has.
 - Keep it deterministic: no timestamps, random names or reliance on set order. Two runs on the same inputs print identical text.
 - `UseEnglish` above stands for whatever your module uses to know the language. Inside a block or screen, an expression names its inputs and local variables plainly: `Title`, `UseEnglish`.
-- Mark a deliberate shortcut with a `# ponytail:` comment that names its limit and when to lift it, for example `# ponytail: one card size; add a Size input when a second size is designed`. `grep -rn "# ponytail:" .` lists what was deferred.
-- To use `lambda_kit` from a project, copy `tools/lambda_kit.py` next to the generator; `from lambda_kit import ...` then works with no path line. It is one file with no dependencies.
+- Mark a deliberate shortcut with a `# ponytail:` comment that names its limit and when to lift it, for example `# ponytail: one card size; add a Size input when a second size is designed`.
+- Copy `tools/lambda_kit.py` next to the generator, as the import above assumes. It is one file with no dependencies.
+- A stage never returns early: `return;` skips the host's save and every later stage. Throw, or put the edits inside an `if`.
 
 ## Helpers in `lambda_kit`
 
@@ -81,10 +78,11 @@ if __name__ == "__main__":
 | `require_unset(expr, what)` | Throws when an expression already has a value |
 | `require_resolved(expr, what)` | Throws when an expression you just set did not parse or resolve |
 | `replace_once(target, old, new, what)` | Swaps a marker that occurs exactly once in a style sheet |
+| `append_once(target, text, what)` | Adds CSS to the end of a style sheet; throws when it is already there. One call per theme per lambda |
 | `remove_client_action(name)` | Deletes a client action only if it is unused, not public and not a function |
 | `layout(action)` | Arranges the action's nodes as a tree |
 | `combine(*lambdas)` | One lambda from several stages, each in its own scope |
-| `lint(code)` | House rules and host contract; `[]` means clean |
+| `lint(code)` | House rules and host contract; `[]` means clean. The user can grant two exceptions: `allow_custom_code=True` and `keep_layout=("actionVariable",)` |
 | `compile_check(code)`, `dry_run(code)` | The two no-save variants (see [Studio lifecycle](studio.md)) |
 
 ## Two quoting layers
@@ -110,7 +108,7 @@ Resolve every target, check the old state, then edit. A guard that throws after 
 - **Old value.** Before changing something, compare it with the value the generator was written against (`require_unset`, or an equality check that throws with both values). A hand edit made in Studio then stops the patch instead of being overwritten.
 - **Repeat runs.** Decide per generator and say so in the docstring: reuse what exists (resolve, create only when missing, check its signature), or refuse (`throw new Exception("TrackCard already exists")`). Creating a name that exists does not fail on its own: the API returns `TrackCard2` *(checked)*.
 - **Expressions.** An unset expression is `null`; a set one has `.Text` *(checked)*. Setting a broken one does not throw: it is stored with `.Type == null` and only the validator reports it *(checked)*. Follow each `SetValue` with `require_resolved`.
-- **CSS.** Change only a marker that occurs exactly once, with `replace_once`. Put app-wide rules in the theme: the vendor reference records that edits to a block or screen style sheet that already has content are not reliably published.
+- **CSS.** Change an existing rule only through a marker that occurs exactly once, with `replace_once`. Add new rules with one `append_once`. Write a theme's style sheet once per lambda: inside the lambda that changed it, a theme keeps returning its old text while the validator already sees the new one *(checked)*, so a second `append_once` or `replace_once` on it would be built from text without the first. Join the rules in Python; `lint` reports a second write. `append_once` compiled and ran on a theme in a dry run; its refusal on a second run, after a merge, was not run. Put app-wide rules in the theme: the vendor reference records that edits to a block or screen style sheet that already has content are not reliably published.
 - **Ownership.** Edit only what the generator owns. Keep keys, names, public inputs and the nodes of actions someone wrote by hand.
 
 ## Stages
@@ -119,14 +117,14 @@ A larger feature is several stage functions joined with `combine()`. Each stage 
 
 Order stages by dependency: data and structures, the block or screen, its events, the widgets, the wiring on parents, then deletions. Lay an action out in the stage that creates its nodes.
 
-Apply each new stage on its own with a dry run before combining: when the runner fails without a message, a combined lambda cannot be narrowed down.
+Dry-run the stages as a growing prefix: stage 1, then `combine(stage1, stage2)`, and so on. A dry run saves nothing, so a stage that needs what an earlier one creates cannot run alone; and when the runner fails without a message, the stage added last is the one to look at.
 
 Keep a full builder only for elements that are wholly generated (`examples/build_track_card.py`). Once it has shipped, later changes go in targeted patches, like the one above, so manual work in the module survives.
 
 ## Deleting
 
 - `remove_client_action(name)` refuses when the action is missing, public, a function, or still called anywhere in the module. The search covers call nodes inside screen and block actions *(checked)*. Call nodes are the only references to look for: the API refuses a module client action as a Button or Link click, a block's On Ready and a block event handler *(checked)*. A function is refused because expressions can call it and no search sees that.
-- For any other kind of element there is no usage search. Look for every reference yourself (call nodes by `Action`, widget events by `Destination`, event handlers by `Handler`) and throw if one remains.
+- For any other kind of element `lambda_kit` has no helper. Look for every reference yourself (call nodes by `Action`, widget events by `Destination`, event handlers by `Handler`) and throw if one remains. `element.Referrers` is a shorter guard for the same thing: a client action called by one node, and a block event raised by one button, each reported one referrer and none before *(checked)*, so `if (old.Referrers.Any()) throw new Exception(...)` stops a delete that would leave a broken reference.
 - Clearing the default child of a button you just created is construction, not deletion.
 - Delete only what the user asked to delete, in a stage of its own at the end. Never add a deletion to a patch on your own initiative; retiring a whole feature is a separate generator the user runs on purpose.
 
@@ -136,7 +134,7 @@ Tests import `patch()` and assert on the string. They run offline in millisecond
 
 - `lint(patch()) == []`.
 - Two calls give identical output.
-- Each guard appears before the first edit (compare string positions).
+- Each guard appears before the first edit of its stage (compare string positions in the stage's own text).
 - Every target has its old-value guard (one `require_unset` per widget), so a value someone filled in by hand stops the patch.
 - A component is created once (`count('CreateBlock("TrackCard")') == 1`) and placed as many times as the data says.
 - Hostile values (quotes, line breaks, Arabic, `"); throw`) arrive quoted.
@@ -146,7 +144,7 @@ Tests import `patch()` and assert on the string. They run offline in millisecond
 
 - LINQ, `Dictionary`, `HashSet`, `Action<>` lambdas (recursive too), `is` patterns and `StringComparison.Ordinal` work with `imports: []` *(checked)*.
 - `Console`, reflection and any `System.`-qualified name are rejected. The check reads code, not strings: text that contains those words is fine.
-- Only `OutSystems.Model.*` namespaces may be imported. Write other types in full.
+- Only `OutSystems.Model.*` namespaces may be imported. Write OutSystems and ServiceStudio types in full, and .NET types with no namespace (`Dictionary`, `StringComparison`, `Exception`), since a `System.` prefix is rejected.
 - `DataType.Equals` compares types correctly for basic types, structures, lists and identifiers.
 
 These take the runner down without an error message (from the vendor reference): a `Func<>` that creates or returns model objects (use `Action<>`), a `(dynamic)` cast, a recursive walk over `.Widgets`, and a bare `IExpression` (write `ServiceStudio.Plugin.NRWidgets.IExpression`).

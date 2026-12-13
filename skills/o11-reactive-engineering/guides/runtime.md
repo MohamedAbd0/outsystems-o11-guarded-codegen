@@ -1,6 +1,6 @@
 # Runtime boundaries
 
-Use only the section relevant to the current feature. The examples describe a fictional music catalogue. Where a section mentions a browser adapter (a real file, the microphone, audio, the clipboard), that is custom code: under house rule 1 it needs the user's agreement first and stays as small as the capability requires.
+Use only the section relevant to the current feature. The examples describe a fictional music catalogue. Where a section mentions a browser adapter (the microphone, audio playback, the clipboard), that is custom code: under house rule 1 it needs the user's agreement first and stays as small as the capability requires.
 
 ## Typed services
 
@@ -14,7 +14,7 @@ For compact/full views, define which identity and draft survive the transition a
 
 ## Attachments and media
 
-Keep native action state authoritative for selection and user intent. Use a browser adapter for an actual File, microphone handle, audio player or clipboard operation. Set accepted types, sizes, service limits and permission UX from the target project. Release tracks, object URLs, timers and handlers on replacement, error and disposal. Test file A replaced by B while A is being read, denied microphone access, stopping playback during navigation and late events after stop. Verify binary payload integrity and the negotiated content type with fixtures. Track speech recognition language separately from UI and translation language where their supported sets differ.
+Keep native action state authoritative for selection and user intent. A file the user picks goes through the native Upload widget. Use a browser adapter only for what has no native widget: a microphone handle, an audio player, a clipboard operation. Set accepted types, sizes, service limits and permission UX from the target project. Release tracks, object URLs, timers and handlers on replacement, error and disposal. Test file A replaced by B while A is being read, denied microphone access, stopping playback during navigation and late events after stop. Verify binary payload integrity and the negotiated content type with fixtures. Track speech recognition language separately from UI and translation language where their supported sets differ.
 
 ## Rendering, links and fallback
 

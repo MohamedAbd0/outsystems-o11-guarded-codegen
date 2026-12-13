@@ -25,12 +25,13 @@ Everything lives in `skills/o11-reactive-engineering/`.
 | `guides/native.md` | Design to native widgets, reusable blocks, names, action flows |
 | `guides/studio.md` | The MCP calls in order: compile check, dry run, apply, merge, publish, failures |
 | `guides/evidence.md`, `guides/runtime.md` | Before/after comparison, browser tests, independent and lean review; runtime boundaries |
-| `tools/lambda_kit.py` | Quoting, lookups, guards, tree layout, stage composition, lint, compile-check and dry-run wrappers |
+| `tools/lambda_kit.py` | Quoting, lookups, guards, CSS edits, tree layout, stage composition, lint, compile-check and dry-run wrappers |
 | `tools/wire_button.py` | Generator: list-row button → block event → parent screen action |
 | `tools/list_blocks.cs` | Lambda that lists every reusable block in the module and its references |
 | `tools/verify_candidate.py` | Compares raw MCP output before and after a change |
 | `examples/build_track_card.py` | Worked generator: a block built once, placed twice, an action laid out as a tree |
 | `checks/` | Offline tests |
+| `evals/` | Five test tasks for the skill, and the over-built generator the review task reads |
 
 ## Install
 
@@ -56,10 +57,13 @@ cd skills/o11-reactive-engineering && python3 -m unittest discover -s checks -p 
 
 ## Verification status
 
-- 38 offline tests pass, including one that runs the example in `guides/generators.md`.
-- Every C# template was run on Service Studio 11 through the MCP, in memory with a final throw, so nothing was saved: `wire_button.py` end to end (twice, to confirm a repeat changes nothing), the `build_track_card.py` builder, `layout()` on a flow with a For Each, a Switch, nested Ifs and an exception handler, `remove_client_action`, `find`, `require_unset`, `require_resolved` and `replace_once`. The lambdas three test agents wrote with the skill compiled there too, and the block-building stage of one ran (pointed at a flow that exists): its expressions resolved and it added no validation messages. The lookups of `list_blocks.cs` were run and the file compile-checked; the guide example was compile-checked.
+- 54 offline tests pass, including one that runs the example in `guides/generators.md` and tests of each command line's exit code.
+- Every C# template was run on Service Studio 11 through the MCP, in memory with a final throw, so nothing was saved: `wire_button.py` end to end (a repeat run passes; a button or handler that already passes a different value, and a row value that does not resolve, are refused), the whole `build_track_card.py` output on a fixture screen (six action nodes on six different points, two instances placed and bound), `layout()` on a flow with a For Each, a Switch, nested Ifs and an exception handler, `remove_client_action`, `find`, `require_unset`, `require_resolved` and `replace_once`. The lookups of `list_blocks.cs` were run and the file compile-checked; the guide example was compile-checked.
+- `append_once` compiled and ran on a theme in a dry run. A theme's style sheet does not read back inside the lambda that wrote it, so the guides allow one write per theme per lambda and `lint` reports a second.
+- `verify_candidate.py` was run on real MCP output: a baseline against a dry run (it listed the `InvalidIconLibrary` error the validator reports after any theme style-sheet write) and runs that did not finish (refused, exit code 2).
+- The lambdas that test agents wrote with the skill for the label, new-block and second-screen tasks compiled on Studio. The row-button task's lambda is `wire_button.py`'s own output.
 - Statements marked *(checked)* in the guides were observed that way. Rows marked as coming from the API reference were not run.
-- Not run: a real apply, merge and publish on a demo module; the Playwright example against a published screen.
+- Not run: a real apply, merge and publish on a demo module; `append_once` refusing a second run after a merge; the Playwright example against a published screen.
 
 ## Related
 

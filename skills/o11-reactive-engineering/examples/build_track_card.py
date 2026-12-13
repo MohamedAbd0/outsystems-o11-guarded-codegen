@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))  # where lambda_kit.py lives
-from lambda_kit import choose, combine, cs, find, layout, os_text, require_resolved
+from lambda_kit import choose, combine, cs, find, layout, lint, os_text, require_resolved
 
 UI = "ServiceStudio.Plugin.NRWidgets."
 NODE = "OutSystems.Model.Logic.Nodes."
@@ -24,6 +24,8 @@ BLOCKS_FLOW, SCREEN_FLOW, SCREEN_NAME, HOST, HANDLER = "Components", "MainFlow",
 CARDS = (("FeaturedCard", "Copper Moon"), ("NewReleaseCard", 'Glass "Live" Harbour'))  # instance name, title
 
 
+# ponytail: CardFrame gets the class "track-card" but no CSS rule. Add one to the theme with
+# one append_once() when the card has a design.
 def card_stage():
     """The component: typed input, event, state, one action and a native widget tree."""
     return f"""eSpace => {{
@@ -32,7 +34,6 @@ def card_stage():
         throw new Exception("TrackCard already exists");
 
     var card = flow.CreateBlock("TrackCard");
-    foreach (var spare in card.Widgets.ToList()) spare.Delete();
     var title = card.CreateInputParameter("Title");
     title.DataType = eSpace.TextType;
     var isPlaying = card.CreateLocalVariable("IsPlaying");
@@ -83,6 +84,7 @@ def screen_stage():
         use.SourceBlock = card;
         use.SetArgumentValue(card.InputParameters.Single(input => input.Name == "Title"), {os_text(title)});
         use.EventHandlers.Single(link => link.Event == playRequested).Handler = handler;
+        if (use.Name != {cs(name)}) throw new Exception({cs(name + " is taken on the screen: got ")} + use.Name);
     }}""" for name, title in CARDS)
     return f"""eSpace => {{
     {find("blocksFlow", "eSpace.MobileFlows", BLOCKS_FLOW, "UI flow")}
@@ -94,6 +96,7 @@ def screen_stage():
     {find("handler", "screen.ScreenActions", HANDLER, "screen action")}
     if (screen.GetAllDescendantsOfType<{INSTANCE}>().Any(known => known.SourceBlock == card))
         throw new Exception("TrackCard is already on the screen");
+    if (handler.InputParameters.Any()) throw new Exception({cs(HANDLER + " must take no inputs: PlayRequested sends none")});
 {placed}
 }}"""
 
@@ -103,5 +106,9 @@ def patch():
 
 
 if __name__ == "__main__":
+    code = patch()
+    problems = lint(code)
+    if problems:
+        sys.exit("\n".join(problems))  # a lambda that breaks the house rules never leaves the generator
     # Bytes, not print: Arabic survives any console encoding, and the code must end with "}" alone.
-    sys.stdout.buffer.write(patch().encode("utf-8"))
+    sys.stdout.buffer.write(code.encode("utf-8"))

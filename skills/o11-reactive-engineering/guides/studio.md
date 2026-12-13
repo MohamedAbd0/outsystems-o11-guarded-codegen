@@ -2,6 +2,8 @@
 
 The calls, in order, for taking a generated lambda from text to a published module. Tool names are those of the Service Studio MCP for O11; check the tool list of your server, because the set differs between versions.
 
+Sections 1 to 4 were run while this skill was written. Sections 5 to 7 follow the tool contract and the vendor reference: a real apply, merge and publish was not run again for it.
+
 Every tool except `listApps` takes its arguments inside `input`, next to `sessionToken`, and names the module with `eSpaceName`:
 
 ```json
@@ -13,7 +15,7 @@ Every tool except `listApps` takes its arguments inside `input`, next to `sessio
 1. `createSessionToken`, once per session. The user approves it in Studio. Reuse the token on every call.
 2. `listApps` to confirm the module is open and get its exact name.
 3. Read what you will touch: `getScreen`, `getWebBlock`, `getClientAction` (pass `includeJson: "Never"`).
-4. Baseline: call `getValidationMessages` with no filter and save the JSON as `before/messages.json`. Save the read output of every element the change must not touch as `before/<Name>.txt`. `before/` and `after/` are folders you create in your own working directory; you write each response into them yourself.
+4. Baseline: call `getValidationMessages` with no filter and save the JSON as `before/messages.json`. Save the read output of each element the lambda looks up or sits next to but must not alter (the parent screen, a handler action, a sibling block) as `before/<Name>.txt`. `before/` and `after/` are folders you create in your own working directory; you write each response into them yourself.
 5. If the user has unsaved manual work in the module, agree how it enters the baseline before going on.
 
 ## 2. Open an edit session
@@ -27,10 +29,10 @@ When the change builds UI, apply `tools/list_blocks.cs` now to see which blocks 
 ## 3. Compile check
 
 ```sh
-python3 tools/lambda_kit.py compile-check patch.cs > patch.compile.cs
+python3 "$SKILL/tools/lambda_kit.py" compile-check patch.cs > patch.compile.cs
 ```
 
-Apply `patch.compile.cs`: its text is the `code` you send. The lambda's own statements sit behind a condition that is never true, so they compile and do not run. The wrapped files are working files for you, not something to hand to the user.
+`$SKILL` is the skill's folder; run from your project folder. Apply `patch.compile.cs`: its text is the `code` you send. The lambda's own statements sit behind a condition that is never true, so they compile and do not run. The wrapped files are working files for you, not something to hand to the user.
 
 | Response | Meaning |
 |---|---|
@@ -40,7 +42,7 @@ Apply `patch.compile.cs`: its text is the `code` you send. The lambda's own stat
 ## 4. Dry run
 
 ```sh
-python3 tools/lambda_kit.py dry-run patch.cs > patch.dryrun.cs
+python3 "$SKILL/tools/lambda_kit.py" dry-run patch.cs > patch.dryrun.cs
 ```
 
 Apply `patch.dryrun.cs`. The edits run in memory, then the final throw discards them.
@@ -54,8 +56,10 @@ Apply `patch.dryrun.cs`. The edits run in memory, then the final throw discards 
 The response carries `validationMessages` for the model as edited. Save the whole response as `after/messages.json` and run:
 
 ```sh
-python3 tools/verify_candidate.py before/ after/
+python3 "$SKILL/tools/verify_candidate.py" before/ after/
 ```
+
+The tool sees that the response is a dry run: it compares the diagnostics and does not ask for the protected elements, because nothing was saved for a read tool to show. A response that stopped on a guard or crashed is refused with exit code 2, since its diagnostics describe a model the lambda never finished editing.
 
 A new error means the change is not ready. Read every new warning: some are the honest state of a half-built feature (an action nothing calls yet), others are mistakes.
 
@@ -64,7 +68,7 @@ A new error means the change is not ready. Read every new warning: some are the 
 Apply `patch.cs` itself. A clean run returns a non-empty `mutatedOmlPath`: keep it, the merge needs it. Then:
 
 - Read the changed elements back with the read tools. They follow the candidate, not the live module.
-- Call `getValidationMessages` again, save it as `after/messages.json`, read the protected elements into `after/`, and run `verify_candidate.py` again.
+- Call `getValidationMessages` again, save it over `after/messages.json`, read the protected elements into `after/` under the same file names, and run `verify_candidate.py` again.
 - If a second lambda is needed, apply it now: edits chain on the candidate. Keep the newest `mutatedOmlPath`.
 
 A clean run can still be wrong: a lambda that touches nothing saves an unchanged candidate, and a candidate can be saved with errors in it. That is why the read back and the comparison are not optional.
@@ -80,20 +84,20 @@ A clean run can still be wrong: a lambda that touches nothing saves an unchanged
 
 ## 7. After publishing
 
-Confirm the browser is on the new build before testing behaviour: a build marker on the page, or the changed CSS as served. See [Evidence and review](evidence.md).
+Confirm the browser is on the new build before testing behaviour: assert on something this change added or changed, such as a new label or the changed CSS as served. Do not add a marker element to the module for this. See [Evidence and review](evidence.md).
 
 ## When it fails
 
 | What you see | Cause | Do |
 |---|---|---|
 | Tool error mentioning a type or member | Compile error | Check the member in the `servicestudio-mcp-oml` docs |
-| Tool error mentioning `Console`, `System` or an import | Sandbox | Remove it; write types in full |
+| Tool error mentioning `Console`, `System` or an import | Sandbox | Remove it. .NET types need no namespace; OutSystems types are written in full |
 | Your own guard message | Wrong input or the module is not in the expected state | Fix the input, or stop and tell the user |
 | `Expected exactly one … found 0` | The name or owner is wrong | Read the element again; do not guess a second name |
 | Empty message, nothing saved | The runner crashed | Apply stages one at a time, then halve the failing stage. Usual causes are listed at the end of [Writing generators](generators.md) |
 | Clean, saved, but nothing changed | The lambda did not reach the model | Read back; check the lookups |
 | Saved with a new error | Invalid candidate | Do not merge. Fix forward with another lambda, or `omlReset` |
-| A new `InvalidIconLibrary` error after editing the theme style sheet | The validator, not your change | Expected; leave the icon library alone (vendor reference) |
+| A new `InvalidIconLibrary` error after editing the theme style sheet | The validator reports it after any write to the theme's style sheet *(checked)*; it is not about your CSS | Leave the icon library alone; the vendor reference records that such edits still merge and publish. `verify_candidate.py` lists it as a new error: name it in the report as the validator's |
 
 A message of 9,000 characters came back whole *(checked)*, so a guard can say exactly what it found.
 

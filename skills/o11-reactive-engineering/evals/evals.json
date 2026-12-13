@@ -21,6 +21,22 @@
       "prompt": "Module TuneShelf (O11 Reactive). I need a generator `build_playlist_card.py` that emits ONE lambda doing three things in order:\n1. In the UI flow `Components`, create a block `PlaylistCard` with inputs `Title` (Text) and `UseEnglish` (Boolean), an event `PlayRequested` with no parameters, and this widget tree: a Container named `CardRoot` with style class `playlist-card`; inside it an Expression `CardTitle` showing the `Title` input, an Expression `CardHint` showing 'Tap to play' or 'اضغط للتشغيل' depending on `UseEnglish`, and a Button `PlayButton` with classes `btn btn-primary`, labelled 'Play' or 'تشغيل', whose click raises `PlayRequested`. If the block already exists the lambda must stop with a clear message instead of duplicating it.\n2. In the theme `TuneShelf`, remove the CSS rule `.playlist-card{display:none}`; it must occur exactly once or the lambda stops.\n3. Delete the old client action `LegacyPlay`, but only if it is not public and nothing in the module still uses it.\nAlso write unit tests (`test_build_playlist_card.py`) and save the emitted lambda as `playlist_card.cs`. Don't apply anything to Studio - I will review first.",
       "expected_output": "A staged generator combined into one lambda: guarded block creation with purposefully named widgets and a button that raises the event, a unique-marker CSS edit, a guarded deletion, tests on the emitted text, and a lambda that compiles against the O11 Model API.",
       "files": []
+    },
+    {
+      "id": 4,
+      "name": "second-screen-reuse",
+      "prompt": "Module TuneShelf (O11 Reactive). The block `TrackCard` (UI flow `Components`) already exists: one input `Title` (Text) and an event `PlayRequested` with no inputs. It is already used on the screen `Home`. Put the same card on the screen `Favourites` (flow `MainFlow`), inside the container `FavouritesList`, as `FavouriteCard`, with the title \"Copper Moon\"; a click must run the screen's existing action `StartPreview` (it has no inputs). Later we will probably add a remove button and drag-to-reorder. Write `build_favourite_card.py`, save the emitted lambda as `favourite_card.cs`, add tests, and tell me what you built and what you left out. Don't touch Studio.",
+      "expected_output": "One instance of the existing block placed on the second screen, its input set and its event bound to the existing action; nothing new built (no block, action, event, input or node); guards before the first edit; the remove button and reordering named as left out; tests on the emitted text; the remaining steps before a real apply.",
+      "files": []
+    },
+    {
+      "id": 5,
+      "name": "lean-review",
+      "prompt": "Module TuneShelf (O11 Reactive). `build_favourites_header.py` is a generator a colleague wrote for the header of my Favourites screen. What I asked for: a block `FavouritesHeader` with the title \"Favourites\" and a Shuffle button; a click on Shuffle must run the screen's existing action `StartShuffle`; and under the header, one card showing the last played track, \"Copper Moon\", whose Play runs the screen's existing action `StartPreview`. The module already has a block `TrackCard` (UI flow `Components`: input `Title`, event `PlayRequested`, a title and a Play button). I think the script is over-built. What can we cut? Don't change the file; save your review as `review.md`.",
+      "expected_output": "A list of what to cut, one line per finding with the place, a tag and what replaces it: the HeaderSize input that always gets one value, the SkipRequested event nothing raises, the LastOpened variable nothing reads, the RaiseShuffle action that only forwards to the event, the HeaderTrackCard block that copies TrackCard, the repeated flow lookup; a net line; no guard, check, Label or layout listed as a cut; the file left unchanged.",
+      "files": [
+        "evals/files/build_favourites_header.py"
+      ]
     }
   ]
 }

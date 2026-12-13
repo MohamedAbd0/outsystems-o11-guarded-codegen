@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -11,6 +12,16 @@ import build_track_card
 from lambda_kit import lint
 from verify_candidate import compare
 from wire_button import generate
+
+
+class SkillFileTests(unittest.TestCase):
+    def test_description_is_one_plain_yaml_line_within_the_limit(self):
+        lines = (ROOT / "SKILL.md").read_text(encoding="utf-8").splitlines()
+        self.assertEqual((lines[0], lines[1], lines[3]), ("---", "name: o11-reactive-engineering", "---"))
+        self.assertTrue(lines[2].startswith("description: "))
+        value = lines[2][len("description: "):]
+        self.assertFalse(": " in value or " #" in value or value[0] in "\"'[{>|*&!%@`", "this breaks an unquoted YAML value")
+        self.assertLessEqual(len(value.encode("utf-8")), 1024)
 
 
 class WireButtonTests(unittest.TestCase):
@@ -33,11 +44,25 @@ class WireButtonTests(unittest.TestCase):
     def test_shape_type_and_conflict_guards_precede_edit(self):
         patch = generate(self.spec)
         edit = patch.index("control.OnClick.Destination = signal;")
-        for guard in ("payload.DataType.Equals", "Destination != signal", "Handler != receiver"):
+        for guard in ("payload.DataType.Equals", "Destination != signal", "Handler != receiver",
+                      'sentBefore.Value.Text != "GetTracks.List.Current.Track.Id"', 'passedBefore.Value.Text != "TrackKey"'):
             self.assertLess(patch.index(guard), edit)
 
+    def test_each_value_it_sets_is_checked_for_resolving(self):
+        patch = generate(self.spec)
+        for result, check in (("var sent = control.OnClick.SetArgumentValue(", "if (sent.Value == null || sent.Value.Type == null)"),
+                              ("var passed = subscription.SetArgumentValue(", "if (passed.Value == null || passed.Value.Type == null)")):
+            self.assertLess(patch.index(result), patch.index(check))
+
+    def test_script_prints_exactly_the_lambda(self):
+        import subprocess
+        out = subprocess.run([sys.executable, str(ROOT / "tools" / "wire_button.py"), str(ROOT / "examples" / "music_button.json")],
+                             capture_output=True, check=True).stdout.decode("utf-8")
+        self.assertEqual(out, generate(self.spec))  # nothing after the closing brace
+
     def test_invalid_spec(self):
-        for field, value in [("unexpected", "x"), ("row_member", "Tracks[0].Key"), ("button", None)]:
+        for field, value in [("unexpected", "x"), ("row_member", "Tracks[0].Key"), ("button", None),
+                             ("button", 'Play"); eSpace.Delete(); //')]:
             with self.subTest(field=field), self.assertRaises(ValueError):
                 generate(dict(self.spec, **{field: value}))
 
@@ -60,7 +85,9 @@ class TrackCardExampleTests(unittest.TestCase):
         stage = build_track_card.card_stage()
         self.assertLess(stage.index("TrackCard already exists"), stage.index("CreateBlock"))
         stage = build_track_card.screen_stage()
-        self.assertLess(stage.index("already on the screen"), stage.index("CreateWidget"))
+        for guard in ("already on the screen", "must take no inputs"):
+            self.assertLess(stage.index(guard), stage.index("CreateWidget"))
+        self.assertEqual(stage.count("is taken on the screen"), len(build_track_card.CARDS))  # a taken name is not accepted as Name2
 
     def test_text_values_are_quoted_for_both_languages(self):
         self.assertIn(r'"\"Glass \"\"Live\"\" Harbour\""', self.patch)
@@ -80,11 +107,16 @@ class EvidenceTests(unittest.TestCase):
             shutil.copytree(ROOT / "examples" / side, self.folder / side)
         self.before, self.after = self.folder / "before", self.folder / "after"
 
-    def messages(self, side, change):
+    def messages(self, side, change, **response):
         path = self.folder / side / "messages.json"
         data = json.loads(path.read_text(encoding="utf-8"))
         change(data["validationMessages"])
+        data.update(response)
         path.write_text(json.dumps(data), encoding="utf-8")
+
+    def saved(self):
+        """Turn the example's dry-run response into the response of a real apply."""
+        self.messages("after", lambda found: None, exceptionMessage="", mutatedOmlPath="candidate.oml")
 
     def test_clean(self):
         self.assertEqual(compare(self.before, self.after), ([], [], []))
@@ -107,7 +139,29 @@ class EvidenceTests(unittest.TestCase):
         target.write_text(target.read_text(encoding="utf-8").replace("Selection", "Other"), encoding="utf-8")
         self.assertIn("StartPreview.txt", compare(self.before, self.after)[0][0])
         target.unlink()
+        self.assertEqual(compare(self.before, self.after)[0], [])  # a dry run saved nothing, so there is nothing to read
+        self.saved()
         self.assertIn("missing", compare(self.before, self.after)[0][0])
+
+    def test_a_run_that_did_not_finish_is_refused(self):
+        for stopped in ("Expected exactly one block named TrackPicker, found 0", "COMPILED", ""):
+            with self.subTest(stopped=stopped):
+                self.messages("after", lambda found: None, exceptionMessage=stopped, mutatedOmlPath="")
+                with self.assertRaisesRegex(ValueError, "did not finish"):
+                    compare(self.before, self.after)
+
+    def test_command_line_exit_codes(self):
+        import subprocess
+        def run():
+            return subprocess.run([sys.executable, str(ROOT / "tools" / "verify_candidate.py"), str(self.before), str(self.after)],
+                                  capture_output=True, env=dict(os.environ, PYTHONIOENCODING="cp1252"))
+        self.assertEqual(run().returncode, 0)
+        self.messages("after", lambda found: found.append(dict(found[0], id="AnotherRule", type="Error", detail="صريح")))
+        failed = run()
+        self.assertEqual(failed.returncode, 1)
+        self.assertIn("صريح", failed.stdout.decode("utf-8"))  # written as bytes, whatever the console
+        self.messages("after", lambda found: None, exceptionMessage="guard stopped it")
+        self.assertEqual(run().returncode, 2)
 
     def test_trailing_whitespace_is_not_a_change(self):
         target = self.after / "StartPreview.txt"
@@ -115,9 +169,10 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(compare(self.before, self.after)[0], [])
 
     def test_unusable_input_is_refused(self):
-        (self.after / "messages.json").write_text("{}", encoding="utf-8")
-        with self.assertRaises(ValueError):
-            compare(self.before, self.after)
+        for text in ("{}", '{"validationMessages": ["Warning: x"]}', '{"validationMessages": [null]}'):
+            (self.after / "messages.json").write_text(text, encoding="utf-8")
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                compare(self.before, self.after)
 
 
 if __name__ == "__main__":

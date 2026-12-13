@@ -3,10 +3,11 @@
     python3 wire_button.py spec.json > patch.cs
 
 Everything named in the spec must already exist; nothing is created, so no action gains
-nodes and no layout is needed. The lambda sets the
-button's On Click to the block event (passing the row's value) and binds that event, on one
-instance of the block, to a screen action. Running it again on the same module changes
-nothing; a button or handler already bound elsewhere stops it.
+nodes and no layout is needed. The lambda sets the button's On Click to the block event
+(passing the row's value) and binds that event, on one instance of the block, to a screen
+action. It stops, saving nothing, when the button or the handler is already bound elsewhere,
+when either already passes a different value, or when a value it sets does not resolve.
+Running it again with the same spec sets the same bindings and values again.
 
 Spec fields (all required, see examples/music_button.json):
 
@@ -73,11 +74,23 @@ LAMBDA = Template('''eSpace => {
         throw new Exception("Existing button destination differs.");
     if (subscription.Handler != null && subscription.Handler != receiver)
         throw new Exception("Existing instance handler differs.");
+    var sentBefore = control.OnClick.Arguments.FirstOrDefault(a => a.Parameter == payload);
+    if (sentBefore != null && sentBefore.Value != null && !string.IsNullOrEmpty(sentBefore.Value.Text)
+        && sentBefore.Value.Text != $row_member)
+        throw new Exception("The button already sends another value: " + sentBefore.Value.Text);
+    var passedBefore = subscription.Arguments.FirstOrDefault(a => a.Parameter == accepted);
+    if (passedBefore != null && passedBefore.Value != null && !string.IsNullOrEmpty(passedBefore.Value.Text)
+        && passedBefore.Value.Text != $event_input)
+        throw new Exception("The handler already receives another value: " + passedBefore.Value.Text);
 
     if (control.OnClick.Destination == null) control.OnClick.Destination = signal;
-    control.OnClick.SetArgumentValue(payload, $row_member);
+    var sent = control.OnClick.SetArgumentValue(payload, $row_member);
+    if (sent.Value == null || sent.Value.Type == null)
+        throw new Exception("The row value did not resolve: " + $row_member);
     if (subscription.Handler == null) subscription.Handler = receiver;
-    subscription.SetArgumentValue(accepted, $event_input);
+    var passed = subscription.SetArgumentValue(accepted, $event_input);
+    if (passed.Value == null || passed.Value.Type == null)
+        throw new Exception("The handler argument did not resolve: " + $event_input);
 }''')
 
 
@@ -98,6 +111,6 @@ if __name__ == "__main__":
     parser.add_argument("spec", type=Path)
     args = parser.parse_args()
     try:
-        sys.stdout.buffer.write(generate(json.loads(args.spec.read_text(encoding="utf-8"))).encode("utf-8"))
+        sys.stdout.buffer.write(generate(json.loads(args.spec.read_text(encoding="utf-8-sig"))).encode("utf-8"))
     except (OSError, ValueError) as exc:
         parser.exit(2, f"{exc}\n")

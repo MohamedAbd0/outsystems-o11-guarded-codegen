@@ -1,6 +1,6 @@
 ---
 name: o11-reactive-engineering
-description: Python generators that emit C# Model API lambdas for a native OutSystems 11 Reactive module, applied through the Service Studio MCP (applyModelApiCode). Use when writing, extending, testing or re-running a Python script that generates O11 edits (blocks, widgets, events, actions, labels, CSS), when turning a design or mock-up into native, reusable OutSystems components, when wiring a list-row button to a parent screen action, when action nodes come out stacked and need a tree layout, when generated elements need purpose names, when composing patch stages into one lambda, when reviewing a generator for over-building ("what can we cut"), or when checking a change against the module before merge and publish. Also for "python generator for OutSystems", "generate the lambda", "مولّد بايثون للـ OutSystems", "سكريبت بايثون يطلع lambda للموديول". For the raw Model API reference use servicestudio-mcp-oml; for reaching Studio on another machine use outsystems-remote-apply-and-test.
+description: Python generators that emit C# Model API lambdas for a native OutSystems 11 Reactive module, applied through the Service Studio MCP (applyModelApiCode). Use when writing, testing or re-running a Python script that generates O11 edits (blocks, widgets, events, actions, labels, CSS), when an O11 edit repeats or must be re-applied after a reset, when turning a design into native, reusable components, when wiring a list-row button to a parent screen action, when generated action nodes come out stacked and need a tree layout, when generated elements need purpose names, when composing patch stages into one lambda, when reviewing a generator for over-building ("what can we cut"), or when checking a generated change against the module before merge and publish. Also for "python generator for OutSystems", "مولّد بايثون للـ OutSystems", "سكريبت بايثون يطلع lambda للموديول". See servicestudio-mcp-oml for the raw Model API, outsystems-remote-apply-and-test for a remote Studio.
 ---
 
 # O11 Reactive engineering
@@ -14,32 +14,38 @@ Answer in the user's language. Every example here uses a fictional music catalog
 These five hold for everything a generator emits. They exist because generated modules are maintained by people in Service Studio afterwards, and every generated element is one more thing to maintain.
 
 1. **Native only.** Build the design from OutSystems widgets, blocks, actions and the theme's CSS. Do not emit JavaScript nodes, Scripts or Advanced HTML. If a feature needs a browser capability with no native equivalent, stop, tell the user what is missing, and add custom code only after they agree.
-2. **Build each component once and reuse it.** Check what already exists before creating anything. A visual group that appears twice, or that is a unit in its own right, becomes one block with typed inputs and events, placed wherever it is needed. Never copy a widget tree.
+2. **Build each component once and reuse it.** Check what already exists before creating anything. A visual group that appears more than once, or that has its own state or event, becomes one block with the typed inputs and events it uses, placed wherever it is needed. Never copy a widget tree.
 3. **Name everything after its job.** Every created element gets a short PascalCase name that says what it is for (`PlayButton`, `TogglePlay`, `IsPlaying`), never what it is (`Button2`, `Container1`). If and Assign nodes get a Label.
-4. **Lay every action out as a tree.** Nodes created through the API all land on the same point. Arrange each action you add nodes to with `layout()`.
-5. **Build the least that works.** Read what the change touches first, then stop at the first of these that holds:
+4. **Lay every action out as a tree.** Nodes created through the API all land on the same point. Arrange each action you add nodes to with `layout()`. Ask before rearranging an action someone laid out by hand; if they say no, place only the new nodes ([Native components](guides/native.md), section 5).
+5. **Build the least that works.** Read what the change touches first. For each element the change seems to need, stop at the first of these that holds:
    1. *Nobody asked for it.* Leave out blocks, inputs, events, actions, variables and CSS the request does not need, and say in one line what you left out and when to add it.
    2. *The module or one of its references already has it.* Place it or bind to it (rule 2).
    3. *A native widget or property does it.* Use that rather than an action or custom code (rule 1).
+
+   Then, for the change as a whole, stop at the first of these:
+
    4. *A shipped tool does it.* `tools/wire_button.py`, or a `lambda_kit` helper.
    5. *It is a one-off edit to a property or two.* Write the lambda by hand; it needs no generator.
-   6. Otherwise write the smallest generator that does it: a targeted patch before a builder, and no option or stage that has a single use.
+   6. Otherwise write the smallest generator that does it: a targeted patch for a change to what exists, a builder only for a block that is new, and no option that always gets the same value.
 
-   Least applies to what gets built, never to how it is checked: guards, `require_resolved`, names and Labels, `layout()`, the offline test, the compile check, the dry run and the report all stay. When you simplify on purpose, leave a `# ponytail:` comment in the generator that names the limit and when to lift it.
+   Least applies to what gets built, never to how it is checked. A generator keeps its guards, `require_resolved`, names and Labels, `layout()` and offline tests. A hand-written lambda or a `wire_button` spec has no tests of its own, but still goes through `lint`, the compile check, the dry run and the report. When you simplify on purpose, leave a `# ponytail:` comment in the generator that names the limit and when to lift it.
 
 `lambda_kit.lint()` checks rules 1, 3 and 4 on the emitted text. Rule 2 is a design decision: see [Native components](guides/native.md). Rule 5 cannot be read off the emitted text: the lean review in [Evidence and review](guides/evidence.md) checks it.
 
 ## The loop
 
 1. **Look before writing.** Call `createSessionToken` once and `listApps` to confirm the module. Read the screen, block or action you will touch (`getScreen`, `getWebBlock`, `getClientAction`) and save `getValidationMessages` as the baseline. Then open an edit session with `startOmlEditSession` (when the server has that tool): every apply needs one, even a compile check. When the change builds UI, apply `tools/list_blocks.cs` to list the blocks you can reuse; it throws by design and saves nothing.
-2. **Write the generator.** Start from [Writing generators](guides/generators.md) and `tools/lambda_kit.py`. For anything that creates UI or action flows, read [Native components](guides/native.md) and copy the shape of `examples/build_track_card.py`. For the common case of a list-row button that must call an action on the parent screen, `tools/wire_button.py` already does it from a JSON spec.
-3. **Test offline.** Unit tests on the emitted text, and `lint()` must return nothing.
+2. **Write the generator**, or less when rule 5 says so. Start from [Writing generators](guides/generators.md) and `tools/lambda_kit.py`. A change to what exists is a targeted patch, shaped like the example in that guide. A block that is wholly new follows `examples/build_track_card.py`; read [Native components](guides/native.md) first. A list-row button that must call an action on the parent screen needs only a JSON spec for `tools/wire_button.py`.
+3. **Test offline.** Unit tests on the emitted text, and `lint()` must return nothing. Then read your own generator once for rule 5 and cut what you find (the lean review in [Evidence and review](guides/evidence.md)).
 4. **Check against Studio without changing it.** Compile check, then dry run, then compare the dry run's diagnostics with the baseline. [Studio lifecycle](guides/studio.md) has the exact calls.
 5. **Apply for real**, read the changed elements back, and compare again.
 6. **Merge** when the user accepts the change. **Publish only when the user asks for it.**
-7. **Test the published build** in a browser and report: what changed, which checks ran, which did not, and what was left out on purpose.
+7. **Close the edit session** with `endOmlEditSession` once the change is merged or given up. It discards whatever was not merged.
+8. **Report** what changed, which checks ran, which did not, and what was left out on purpose. If the change was published, test the published build in a browser first.
 
 Stop and report as soon as a step fails. A guard that throws is the generator working: nothing was saved.
+
+Stop earlier when the task says so. With no Studio connection, or when the user says not to touch Studio, do steps 2 and 3, write the lookups from what the user told you, and report that the offline rung is all that was reached, with steps 4 to 6 as what remains.
 
 ## What each check proves
 
@@ -55,21 +61,22 @@ Say which rung you reached. "Tests pass" is not "it works in the module".
 
 ## Tools
 
-Run from this folder with Python 3.9+; nothing to install.
+Python 3.9+, nothing to install. Run the commands from your project folder, so the files they write land there and not in the skill. `$SKILL` stands for this folder.
 
 ```sh
-python3 tools/wire_button.py examples/music_button.json > patch.cs     # a ready generator, driven by a spec
-python3 examples/build_track_card.py > patch.cs                        # a full builder to copy from
-python3 tools/lambda_kit.py lint patch.cs                              # house rules and host contract
-python3 tools/lambda_kit.py compile-check patch.cs > patch.compile.cs  # expect "COMPILED"
-python3 tools/lambda_kit.py dry-run patch.cs > patch.dryrun.cs         # expect "DRYRUN"
-python3 tools/verify_candidate.py before/ after/                       # new diagnostics, protected elements
-python3 -m unittest discover -s checks -p 'test_*.py'                  # this skill's own tests
+python3 "$SKILL/tools/wire_button.py" "$SKILL/examples/music_button.json" > patch.cs  # a ready generator, driven by a spec
+python3 "$SKILL/examples/build_track_card.py" > patch.cs                             # a full builder to copy from
+python3 "$SKILL/tools/lambda_kit.py" lint patch.cs                                   # house rules and host contract
+python3 "$SKILL/tools/lambda_kit.py" compile-check patch.cs > patch.compile.cs       # apply the output: Studio answers "COMPILED"
+python3 "$SKILL/tools/lambda_kit.py" dry-run patch.cs > patch.dryrun.cs              # apply the output: Studio answers "DRYRUN"
+python3 "$SKILL/tools/verify_candidate.py" before/ after/                            # new diagnostics, protected elements
 ```
+
+`before/` and `after/` are folders you fill from the MCP ([Studio lifecycle](guides/studio.md)); `examples/before` and `examples/after` are a pair that passes.
 
 | File | Use |
 |---|---|
-| `tools/lambda_kit.py` | Import in every generator: quoting, lookups, guards, `layout()`, `combine()`, `lint()`, and the two wrappers |
+| `tools/lambda_kit.py` | Import in every generator: quoting, lookups, guards, CSS edits, `layout()`, `combine()`, `lint()`, and the two wrappers |
 | `tools/wire_button.py` | Button in a list row → block event → screen action on the parent. `--help` lists the spec fields |
 | `tools/list_blocks.cs` | Lambda that reports every block in the module and its references |
 | `tools/verify_candidate.py` | Compares two folders of raw MCP output: before and after |
@@ -77,7 +84,7 @@ python3 -m unittest discover -s checks -p 'test_*.py'                  # this sk
 
 ## Guides
 
-Read only what the task needs.
+Read only what the task needs. In the guides, *(checked)* marks a statement that was run on Service Studio 11 in December 2026, in memory with a final throw; confirm it with a dry run on another Studio version.
 
 | Task | Read |
 |---|---|
