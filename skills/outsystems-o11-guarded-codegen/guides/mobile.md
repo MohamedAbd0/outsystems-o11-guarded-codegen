@@ -1,6 +1,6 @@
 # Mobile modules
 
-Read this when the module's `moduleType` is `Mobile` or `MobileLibrary`. The rest of the skill applies as written: a Mobile module uses the same Model API as a Reactive one (`eSpace.MobileFlows`, `IMobileScreen`, `IMobileBlock`, the same widget types), so the generators, `lint`, the tools and the loop do not change.
+Read this when the module's `moduleType` is `Mobile` or `MobileLibrary`. The rest of the skill is expected to apply as written: the vendor reference gives one Model API for Reactive and Mobile modules (`eSpace.MobileFlows`, `IMobileScreen`, `IMobileBlock`, the same widget types), so the generators, `lint`, the tools and the loop should not change. The first compile check on a Mobile module is what confirms that.
 
 **Nothing in this guide was run on a Mobile module.** It was written from three sources, and each statement says which:
 
@@ -18,7 +18,7 @@ Mobile apps keep data on the device and talk to the server through a sync. These
 |---|---|
 | Non-optimized local data fetch | Do not read local storage in On Initialize, On Ready or On Render. Read it through a screen aggregate, which fetches while the screen renders: `screen.CreateScreenAggregate(true, "GetTracks")`, where the first argument is `true` for local storage (vendor reference). A fetch that depends on another starts from On After Fetch |
 | Server requests in client events | When the module already has a local entity for the data, the screen reads that entity. Server requests are for the sync and for transactions that need the server |
-| Incorrect offline sync method, No asynchronous offline sync | Start a sync with `TriggerOfflineDataSync`, which runs in the background, and react to its end through `OnSyncComplete`. Never emit a call node to `OfflineDataSync` itself (docs extract: called in a flow, it blocks the screen). A new sync step goes inside `OfflineDataSync`, which the module's developer owns: ask before editing it |
+| Incorrect offline sync method, No asynchronous offline sync | Start a sync with `TriggerOfflineDataSync`, which runs in the background; find it with `getActionNames` before using it. The page names an `OnSyncComplete` event for reacting to the end of a sync, but this guide did not establish where it lives in a module: read how the module already handles it first. Never emit a call node to `OfflineDataSync` itself (docs extract: called in a flow, it blocks the screen). A new sync step goes inside `OfflineDataSync`, which the module's developer owns: ask before editing it |
 | Complex splash screen | Add nothing to the splash screen: no block, no server call, no logic |
 | Long server requests timeout | Leave the server request timeout at its default. The page reports one raised above 10 seconds |
 | Not addressing bad network and server connection | Logic that depends on the connection reads `GetNetworkStatus` rather than a yes-or-no flag. Find the action with `getActionNames` before using it |

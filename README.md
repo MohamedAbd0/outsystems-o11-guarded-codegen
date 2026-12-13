@@ -57,7 +57,7 @@ flowchart TD
     generator --> tests --> compile --> dryrun --> apply --> merge --> publish
 ```
 
-The diagram shows the order of the checks. It is not a measured result: see [Verification status](#verification-status) for what was run.
+The diagram shows the order of the checks. On a Mobile app the browser test leaves out plugins, offline use, the sync and the installed app. It is not a measured result: see [Verification status](#verification-status) for what was run.
 
 ## House rules the skill enforces
 
@@ -119,7 +119,7 @@ cd skills/outsystems-o11-guarded-codegen && python3 -m unittest discover -s chec
 - `verify_candidate.py` was run on real MCP output: a baseline against a dry run (it listed the `InvalidIconLibrary` error the validator reports after any theme style-sheet write) and runs that did not finish (refused, exit code 2).
 - The lambdas that test agents wrote with the skill for the label, new-block and second-screen tasks compiled on Studio. The row-button task's lambda is `wire_button.py`'s own output.
 - Statements marked *(checked)* in the guides were observed that way. Rows marked as coming from the API reference were not run.
-- Nothing was run on a Mobile module. `guides/mobile.md` was written from OutSystems' Code Quality page and mobile documentation, and the tools are expected to work there because the Model API is the same.
+- Nothing was run on a Mobile module. `guides/mobile.md` was written from OutSystems' Code Quality page and mobile documentation, and the tools are expected to work there because the vendor reference gives one Model API for both module types. The first compile check on a Mobile module would confirm it.
 - Not run: a real apply, merge and publish on a demo module; `append_once` refusing a second run after a merge; the Playwright example against a published screen.
 
 ## Related

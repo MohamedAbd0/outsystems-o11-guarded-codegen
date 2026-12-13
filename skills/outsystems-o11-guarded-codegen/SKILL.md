@@ -34,7 +34,7 @@ These five hold for everything a generator emits. They exist because generated m
 
 ## The loop
 
-1. **Look before writing.** Call `createSessionToken` once and list the open modules (`listOpenModules`, or `listApps` on an older server) to confirm the module and its type; for a Mobile module read [Mobile modules](guides/mobile.md) too. Read the screen, block or action you will touch (`getScreen`, `getWebBlock`, `getClientAction`) and save `getValidationMessages` as the baseline. Then open an edit session with `startOmlEditSession` (when the server has that tool): every apply needs one, even a compile check. When the change builds UI, apply `tools/list_blocks.cs` to list the blocks you can reuse; it throws by design and saves nothing.
+1. **Look before writing.** Call `createSessionToken` once and list the open modules (`listOpenModules`, or `listApps` on an older server) to confirm the module and its type; for a `Mobile` or `MobileLibrary` module read [Mobile modules](guides/mobile.md) too. Read the screen, block or action you will touch (`getScreen`, `getWebBlock`, `getClientAction`) and save `getValidationMessages` as the baseline. Then open an edit session with `startOmlEditSession` (when the server has that tool): every apply needs one, even a compile check. When the change builds UI, apply `tools/list_blocks.cs` to list the blocks you can reuse; it throws by design and saves nothing.
 2. **Write the generator**, or less when rule 5 says so. Start from [Writing generators](guides/generators.md) and `tools/lambda_kit.py`. A change to what exists is a targeted patch, shaped like the example in that guide. A block that is wholly new follows `examples/build_track_card.py`; read [Native components](guides/native.md) first. A list-row button that must call an action on the parent screen needs only a JSON spec for `tools/wire_button.py`.
 3. **Test offline.** Unit tests on the emitted text, and `lint()` must return nothing. Then read your own generator once for rule 5 and cut what you find (the lean review in [Evidence and review](guides/evidence.md)).
 4. **Check against Studio without changing it.** Compile check, then dry run, then compare the dry run's diagnostics with the baseline. [Studio lifecycle](guides/studio.md) has the exact calls.
@@ -55,7 +55,7 @@ Stop earlier when the task says so. With no Studio connection, or when the user 
 | Compile check | Every member and type exists in this Studio version | That the lookups find anything |
 | Dry run plus `verify_candidate.py` | The lambda runs on this module; which diagnostics it adds | What is saved, or how it behaves |
 | Apply and read back | The saved candidate holds the change | What the user sees |
-| Browser test on the published build | The behaviour | — |
+| Browser test on the published build | The behaviour in a browser | On a Mobile app: plugins, offline use, the sync, the installed app ([Mobile modules](guides/mobile.md), section 4) |
 
 Say which rung you reached. "Tests pass" is not "it works in the module".
 
@@ -93,6 +93,6 @@ Read only what the task needs. In the guides, *(checked)* marks a statement that
 | Calling the MCP: sessions, compile check, dry run, apply, merge, publish, failures | [Studio lifecycle](guides/studio.md) |
 | Comparing before and after, testing the published build, independent review, lean review (what to cut) | [Evidence and review](guides/evidence.md) |
 | REST contracts, overlapping requests, files and media | [Runtime boundaries](guides/runtime.md) |
-| A module whose `moduleType` is `Mobile`: local storage, sync, plugins, what a browser test leaves out | [Mobile modules](guides/mobile.md) |
+| A module whose `moduleType` is `Mobile` or `MobileLibrary`: local storage, sync, plugins, what a browser test leaves out | [Mobile modules](guides/mobile.md) |
 
 The `servicestudio-mcp-oml` skill holds the full Model API reference. Load it when you need a member this skill does not show; grep its `docs/` for the interface name rather than reading it through. It is the vendor's skill, kept in step with the server at https://github.com/OutSystems/outsystems11-mcp, so an installed copy can be behind. It also covers what this skill leaves out: Traditional Web modules, the data model and server logic, the OutSystems UI block catalogue, opening and closing modules, and who last changed an element. If Studio runs on another machine, `outsystems-remote-apply-and-test` covers the connection.
