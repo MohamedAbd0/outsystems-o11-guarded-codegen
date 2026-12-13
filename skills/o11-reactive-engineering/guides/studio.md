@@ -13,7 +13,7 @@ Every tool except `listApps` takes its arguments inside `input`, next to `sessio
 1. `createSessionToken`, once per session. The user approves it in Studio. Reuse the token on every call.
 2. `listApps` to confirm the module is open and get its exact name.
 3. Read what you will touch: `getScreen`, `getWebBlock`, `getClientAction` (pass `includeJson: "Never"`).
-4. Baseline: call `getValidationMessages` with no filter and save the JSON as `before/messages.json`. Save the read output of every element the change must not touch as `before/<Name>.txt`.
+4. Baseline: call `getValidationMessages` with no filter and save the JSON as `before/messages.json`. Save the read output of every element the change must not touch as `before/<Name>.txt`. `before/` and `after/` are folders you create in your own working directory; you write each response into them yourself.
 5. If the user has unsaved manual work in the module, agree how it enters the baseline before going on.
 
 ## 2. Open an edit session
