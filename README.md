@@ -12,7 +12,7 @@ All examples use a fictional music catalogue. The skill contains no customer or 
 4. **Lay every action out as a tree.** Generated nodes are arranged, never left stacked.
 5. **Build the least that works.** Nothing unrequested, reuse before building, a native property before an action, a hand-written lambda before a generator. Checks are never cut.
 
-`lambda_kit.lint()` checks rules 1, 3 and 4 on the emitted code. It also reports an inline style and `GetUserId()` passed as an argument, two patterns OutSystems' Code Quality flags. Rule 5 has a review format in `guides/evidence.md`.
+`lambda_kit.lint()` checks rules 1, 3 and 4 on the emitted code. It also reports an inline style and `GetUserId()` passed as an argument, after two patterns of OutSystems' Code Quality; the page names a style set as an extended property, and counting `CustomStyle` too is this skill's own reading. Rule 5 has a review format in `guides/evidence.md`.
 
 ## What is inside
 

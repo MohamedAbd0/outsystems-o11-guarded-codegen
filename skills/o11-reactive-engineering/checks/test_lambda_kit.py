@@ -121,7 +121,10 @@ class CodeQualityLintTests(unittest.TestCase):
                 problems = lint(self.wrap(statement))
                 self.assertEqual(len(problems), 1)
                 self.assertIn("inline style", problems[0])
-                self.assertEqual(lint(self.wrap(statement), allow_custom_code=True), [])
+                self.assertEqual(lint(self.wrap(statement), allow_inline_style=True), [])
+                self.assertEqual(len(lint(self.wrap(statement), allow_custom_code=True)), 1)
+                both = lint(self.wrap(statement + "\nflow.CreateScript(\"Meter\");"), allow_inline_style=True)
+                self.assertTrue(any("a Script" in problem for problem in both), both)
 
     def test_leaves_classes_cleared_styles_and_other_attributes_alone(self):
         for statement in ('card.SetStyle("\"card card-wide\"");', "card.CustomStyle = null;",

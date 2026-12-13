@@ -82,7 +82,7 @@ if __name__ == "__main__":
 | `remove_client_action(name)` | Deletes a client action only if it is unused, not public and not a function |
 | `layout(action)` | Arranges the action's nodes as a tree |
 | `combine(*lambdas)` | One lambda from several stages, each in its own scope |
-| `lint(code)` | House rules, host contract, and two Code Quality patterns (inline style, `GetUserId()` as an argument); `[]` means clean. The user can grant two exceptions: `allow_custom_code=True` and `keep_layout=("actionVariable",)` |
+| `lint(code)` | House rules, host contract, an inline style and `GetUserId()` as an argument; `[]` means clean. The user can grant three exceptions: `allow_custom_code=True`, `allow_inline_style=True` and `keep_layout=("actionVariable",)` |
 | `compile_check(code)`, `dry_run(code)` | The two no-save variants (see [Studio lifecycle](studio.md)) |
 
 ## Two quoting layers

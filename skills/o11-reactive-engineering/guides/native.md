@@ -146,7 +146,7 @@ This section is about what the generator creates. A finding on something that wa
 
 | Pattern | In a generator |
 |---|---|
-| Inline CSS style | No `CustomStyle` and no extended property named `style`: use a class in the theme. `lint` reports both. A value that depends on row data (the width of a bar) has no class route: ask the user, then `lint(code, allow_custom_code=True)` |
+| Inline CSS style | No `CustomStyle` and no extended property named `style`: use a class in the theme. `lint` reports both. A value that depends on row data (the width of a bar) has no class route: ask the user, then `lint(code, allow_inline_style=True)`. The page names the extended property; counting `CustomStyle` as well is this skill's reading of house rule 1 |
 | CSS in the screen's style sheet | Rules go in the theme, not in a screen's `StyleSheet` |
 | Server requests in client events | Do not call a server action from On Initialize, On Ready, On Render or On After Fetch. Loading through the screen's own aggregate or data action is this skill's suggestion; the page's advice is about mobile local storage |
 | Multiple server requests (Aggregates or actions) inside Client Actions | One server call per client action. When a flow needs several, they belong in one server action: say so, and let the user decide who builds it |
