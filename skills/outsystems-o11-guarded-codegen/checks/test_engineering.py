@@ -17,7 +17,7 @@ from wire_button import generate
 class SkillFileTests(unittest.TestCase):
     def test_description_is_one_plain_yaml_line_within_the_limit(self):
         lines = (ROOT / "SKILL.md").read_text(encoding="utf-8").splitlines()
-        self.assertEqual((lines[0], lines[1], lines[3]), ("---", "name: o11-reactive-engineering", "---"))
+        self.assertEqual((lines[0], lines[1], lines[3]), ("---", "name: outsystems-o11-guarded-codegen", "---"))
         self.assertTrue(lines[2].startswith("description: "))
         value = lines[2][len("description: "):]
         self.assertFalse(": " in value or " #" in value or value[0] in "\"'[{>|*&!%@`", "this breaks an unquoted YAML value")

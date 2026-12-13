@@ -1,9 +1,9 @@
 ---
-name: o11-reactive-engineering
+name: outsystems-o11-guarded-codegen
 description: Python generators that emit C# Model API lambdas for a native OutSystems 11 Reactive module, applied through the Service Studio MCP (applyModelApiCode). Use when writing, testing or re-running a Python script that generates O11 edits (blocks, widgets, events, actions, labels, CSS), when an O11 edit repeats or must be re-applied after a reset, when turning a design into native, reusable components, when wiring a list-row button to a parent screen action, when generated action nodes come out stacked and need a tree layout, when generated elements need purpose names, when composing patch stages into one lambda, when reviewing a generator for over-building ("what can we cut"), or when checking a generated change against the module before merge and publish. Also for "python generator for OutSystems", "مولّد بايثون للـ OutSystems", "سكريبت بايثون يطلع lambda للموديول". See servicestudio-mcp-oml for the raw Model API, outsystems-remote-apply-and-test for a remote Studio.
 ---
 
-# O11 Reactive engineering
+# OutSystems 11 guarded codegen
 
 A generator is a Python file that prints one C# lambda, `eSpace => { ... }`. The Service Studio MCP runs that lambda against the open module with `applyModelApiCode`. Python owns the inputs, the quoting and the tests; the lambda owns the lookups, the guards and the edits. The generator itself never talks to Studio, so its output can be read, tested and checked before anything changes.
 

@@ -1,4 +1,4 @@
-# o11-reactive-engineering
+# outsystems-o11-guarded-codegen
 
 An agent skill for Claude Code and Codex: write Python generators that emit C# Model API lambdas for native OutSystems 11 Reactive modules, apply them through the Service Studio MCP, and check the result before merge and publish.
 
@@ -16,7 +16,7 @@ All examples use a fictional music catalogue. The skill contains no customer or 
 
 ## What is inside
 
-Everything lives in `skills/o11-reactive-engineering/`.
+Everything lives in `skills/outsystems-o11-guarded-codegen/`.
 
 | Path | Purpose |
 |---|---|
@@ -38,13 +38,13 @@ Everything lives in `skills/o11-reactive-engineering/`.
 Claude Code (personal):
 
 ```bash
-cp -R skills/o11-reactive-engineering ~/.claude/skills/
+cp -R skills/outsystems-o11-guarded-codegen ~/.claude/skills/
 ```
 
 Codex:
 
 ```bash
-cp -R skills/o11-reactive-engineering ~/.agents/skills/
+cp -R skills/outsystems-o11-guarded-codegen ~/.agents/skills/
 ```
 
 ## Test
@@ -52,7 +52,7 @@ cp -R skills/o11-reactive-engineering ~/.agents/skills/
 Python 3.9+, standard library only:
 
 ```bash
-cd skills/o11-reactive-engineering && python3 -m unittest discover -s checks -p 'test_*.py' -v
+cd skills/outsystems-o11-guarded-codegen && python3 -m unittest discover -s checks -p 'test_*.py' -v
 ```
 
 ## Verification status
