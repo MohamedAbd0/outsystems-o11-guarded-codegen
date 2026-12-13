@@ -4,7 +4,7 @@ How a design becomes OutSystems widgets, blocks, events and action flows, follow
 
 ## 1. Map the design to native elements
 
-Start from the frame or mock-up: note each visible part, what the user can do with it, and its empty, loading and failure states. Then choose a native element for each part.
+Start from the frame or mock-up: note each visible part, what the user can do with it, and its empty, loading and failure states. For a part that shows fetched data, the loading and empty states are `IIfWidget`s on the aggregate's `IsDataFetched` and `List.Empty` (vendor reference, not run here), and the empty one tells the user what to do next. When the design leaves these states out, follow what the module's other lists do and say so in the report. Then choose a native element for each part.
 
 | In the design | Native element | How |
 |---|---|---|
@@ -40,7 +40,7 @@ Find out what exists before designing anything new. With an edit session open (s
 Then decide, top to bottom:
 
 1. A block in the module already does this → place an instance of it.
-2. A referenced block does this → place an instance of it.
+2. A referenced block does this → place an instance of it. OutSystems UI ships patterns for the common groups (a card, tabs, an accordion, an empty state, a tag, pagination, master-detail, a list row). Look for them in the `list_blocks.cs` report and use the names it prints: they differ between versions.
 3. The group appears more than once, or has its own state or event → build one new block.
 4. Otherwise → plain widgets inside the screen or block that owns them. A block for a group that appears once and has no state or event of its own is flexibility nobody asked for (house rule 5).
 
@@ -84,7 +84,8 @@ Decide who owns each piece of state before generating. The block owns what only 
 - A wrong expression does not throw. `SetValue("NoSuchName")` succeeds and stores an invalid expression *(checked)*. Put `require_resolved(...)` after each `SetValue`, and read the dry run's diagnostics.
 - To find widgets, call `GetAllDescendantsOfType<T>()` on the block, screen, list or module *(checked)*. Do not walk `.Widgets` recursively: reading it on a leaf widget takes the runner down.
 - Row expressions are written in the row's scope, for example `GetTracks.List.Current.Track.Id`.
-- A new screen starts with the Registered role and every role of the module. To make it public, add `eSpace.AnonymousRole` to `screen.Roles`; do not set `AnonymousAccess`, which the merge drops. The validator's role warning is not proof either way: read the screen's roles on the live module after the merge (from the vendor reference, not run here).
+- Accessibility is part of the build: bind each Label to its input (`label.TargetWidget = input`, vendor reference), give a button that shows only an icon an accessible name (an extended property named `aria-label`), and keep text as text, never as a picture of text. Let the compile check confirm the members.
+- A new screen starts with the Registered role and every role of the module. To make it public, add `eSpace.AnonymousRole` to `screen.Roles`; do not set `AnonymousAccess`, which the merge drops. The validator's role warning is not proof either way: read the screen's roles on the live module after the merge (from the vendor reference, not run here). Which roles a generated screen keeps: section 7.
 
 ### Placing a block and wiring its events
 
@@ -136,3 +137,22 @@ Classify the target first: maintained by hand, wholly generated, or a generated 
 - Move or edit a widget in place; do not delete and recreate it. A recreated widget silently loses its translations, and neither a read tool nor the validator shows that. `.Widgets` on a container, a link and a placeholder is an `OutSystems.Model.ISequence` with `MoveToStart`, `MoveToEnd`, `MoveBeforeSibling`, `MoveAfterSibling` and `SetOrderTo` (from the vendor reference, not run here).
 - Removing a forwarding action is safe only when it does nothing but forward: inspect its nodes, callers, arguments and exception path first. Keep, or migrate with tests, anything that carries behaviour.
 - A second run on the same module must leave identities and behaviour as they were: either it changes nothing, or it refuses.
+
+## 7. What Code Quality reports
+
+OutSystems' analyser, Code Quality (formerly AI Mentor Studio), reads every module, generated or not. The pattern names below are from its [patterns page](https://success.outsystems.com/documentation/11/monitoring_and_troubleshooting_apps/manage_technical_debt/code_analysis_patterns/) as read in December 2026. Nothing here was run through Code Quality for this skill, and member names without *(checked)* come from the vendor reference: let the compile check confirm them.
+
+This section is about what the generator creates. A finding on something that was already in the module goes in the report, not in the patch.
+
+| Pattern | In a generator |
+|---|---|
+| Inline CSS style | No `CustomStyle` and no extended property named `style`: use a class in the theme. `lint` reports both. A value that depends on row data (the width of a bar) has no class route: ask the user, then `lint(code, allow_custom_code=True)` |
+| CSS in the screen's style sheet | Rules go in the theme, not in a screen's `StyleSheet` |
+| Server requests in client events | Do not call a server action from On Initialize, On Ready, On Render or On After Fetch. Loading through the screen's own aggregate or data action is this skill's suggestion; the page's advice is about mobile local storage |
+| Multiple server requests (Aggregates or actions) inside Client Actions | One server call per client action. When a flow needs several, they belong in one server action: say so, and let the user decide who builds it |
+| Visible disabled button | A button the user is not allowed to use is hidden (`SetVisible(...)` or an `IIfWidget`), not only disabled, and the server action checks the permission anyway. A button disabled while its own save runs is another case and stays visible |
+| Avoid setting Anonymous Roles to access Screens, Avoid setting Registered Roles to access Screens | A screen the generator creates keeps only the roles the user names: remove `eSpace.RegisteredRole`, and ask rather than guess. Never create a role to satisfy this: the vendor reference records that a new role is added to every existing screen. A screen that is public on purpose is still reported, so name it in the report |
+| Insecure usage of GetUserId in client block parameters, Insecure usage of GetUserId function on client context | Never fill a block input or an action argument with `GetUserId()`: the server action reads the identity itself. `lint` reports it inside a `SetArgumentValue` |
+| Missing descriptions on public element or parameter | A public block, and each of its inputs and events, gets a one-line `Description` of what it is for. Inputs named by convention (`Id`, `Name`) are exempt |
+| Unlimited records in Aggregate | An aggregate the generator creates gets a limit (`SetMaxRecords("50")`). One that already exists without a limit goes in the report |
+| Long undocumented flow | A screen action past 20 nodes is a reason to split it, not to keep adding nodes |

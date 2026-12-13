@@ -110,6 +110,37 @@ class AppendOnceTests(unittest.TestCase):
                 append_once(target, text, "x")
 
 
+class CodeQualityLintTests(unittest.TestCase):
+    def wrap(self, statement):
+        return "eSpace => {\n" + statement + "\n}"
+
+    def test_reports_an_inline_style_unless_the_user_approved_it(self):
+        for statement in ('card.CustomStyle = "margin-top: 8px";',
+                          'var width = bar.CreateExtendedProperty();\nwidth.Property = "Style";\nwidth.SetValue("\"width:\" + Share");'):
+            with self.subTest(statement=statement):
+                problems = lint(self.wrap(statement))
+                self.assertEqual(len(problems), 1)
+                self.assertIn("inline style", problems[0])
+                self.assertEqual(lint(self.wrap(statement), allow_custom_code=True), [])
+
+    def test_leaves_classes_cleared_styles_and_other_attributes_alone(self):
+        for statement in ('card.SetStyle("\"card card-wide\"");', "card.CustomStyle = null;",
+                          'var name = icon.CreateExtendedProperty();\nname.Property = "aria-label";\nname.SetValue("\"Play\"");'):
+            with self.subTest(statement=statement):
+                self.assertEqual(lint(self.wrap(statement)), [])
+
+    def test_reports_the_user_identity_passed_as_an_argument(self):
+        problems = lint(self.wrap('use.SetArgumentValue(card.InputParameters.Single(input => input.Name == "OwnerId"), "GetUserId()");'))
+        self.assertEqual(len(problems), 1)
+        self.assertIn("GetUserId() is passed as an argument", problems[0])
+
+    def test_leaves_the_user_identity_in_a_filter_or_another_statement_alone(self):
+        for statement in ('tracks.AddFilter("Track.OwnerId = GetUserId()");',
+                          'use.SetArgumentValue(titleInput, "Title");\nowner.SetValue("GetUserId()");'):
+            with self.subTest(statement=statement):
+                self.assertEqual(lint(self.wrap(statement)), [])
+
+
 class GuardTests(unittest.TestCase):
     def test_choose_quotes_both_values(self):
         self.assertEqual(choose("UseEnglish", 'Say "hi"', "قل"), 'If(UseEnglish, "Say ""hi""", "قل")')

@@ -82,7 +82,7 @@ if __name__ == "__main__":
 | `remove_client_action(name)` | Deletes a client action only if it is unused, not public and not a function |
 | `layout(action)` | Arranges the action's nodes as a tree |
 | `combine(*lambdas)` | One lambda from several stages, each in its own scope |
-| `lint(code)` | House rules and host contract; `[]` means clean. The user can grant two exceptions: `allow_custom_code=True` and `keep_layout=("actionVariable",)` |
+| `lint(code)` | House rules, host contract, and two Code Quality patterns (inline style, `GetUserId()` as an argument); `[]` means clean. The user can grant two exceptions: `allow_custom_code=True` and `keep_layout=("actionVariable",)` |
 | `compile_check(code)`, `dry_run(code)` | The two no-save variants (see [Studio lifecycle](studio.md)) |
 
 ## Two quoting layers
@@ -149,6 +149,6 @@ Tests import `patch()` and assert on the string. They run offline in millisecond
 - `DataType.Equals` compares types correctly for basic types, structures, lists and identifiers.
 - C# 12 collection expressions (`[a, b]`) are rejected before compiling: write `new[] { a, b }`. Local functions are accepted, and take optional parameters where `Action<>` cannot (both from the vendor reference).
 
-These take the runner down without an error message (from the vendor reference): a `Func<>` that creates or returns model objects (use `Action<>`), a `(dynamic)` cast, a recursive walk over `.Widgets`, a bare `IExpression` (write `ServiceStudio.Plugin.NRWidgets.IExpression`), `screen.ClientActions` (a screen's actions are `screen.ScreenActions`), `IMobileListWidget` (the List widget is `ServiceStudio.Plugin.NRWidgets.IList`) and the margin setters of a block instance (the vendor sets `CustomStyle` instead). A probe that crashes returns nothing either, so try one unproven member per probe.
+These take the runner down without an error message (from the vendor reference): a `Func<>` that creates or returns model objects (use `Action<>`), a `(dynamic)` cast, a recursive walk over `.Widgets`, a bare `IExpression` (write `ServiceStudio.Plugin.NRWidgets.IExpression`), `screen.ClientActions` (a screen's actions are `screen.ScreenActions`), `IMobileListWidget` (the List widget is `ServiceStudio.Plugin.NRWidgets.IList`) and the margin setters of a block instance (set the spacing with a class in the theme: `CustomStyle` is an inline style, which `lint` reports). A probe that crashes returns nothing either, so try one unproven member per probe.
 
 Passing tests prove the text, not the model. Continue with [Studio lifecycle](studio.md).

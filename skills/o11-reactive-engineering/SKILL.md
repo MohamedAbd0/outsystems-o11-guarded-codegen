@@ -30,7 +30,7 @@ These five hold for everything a generator emits. They exist because generated m
 
    Least applies to what gets built, never to how it is checked. A generator keeps its guards, `require_resolved`, names and Labels, `layout()` and offline tests. A hand-written lambda or a `wire_button` spec has no tests of its own, but still goes through `lint`, the compile check, the dry run and the report. When you simplify on purpose, leave a `# ponytail:` comment in the generator that names the limit and when to lift it.
 
-`lambda_kit.lint()` checks rules 1, 3 and 4 on the emitted text. Rule 2 is a design decision: see [Native components](guides/native.md). Rule 5 cannot be read off the emitted text: the lean review in [Evidence and review](guides/evidence.md) checks it.
+`lambda_kit.lint()` checks rules 1, 3 and 4 on the emitted text. It also reports two patterns that OutSystems' Code Quality flags: an inline style, and `GetUserId()` passed as an argument ([Native components](guides/native.md), section 7). Rule 2 is a design decision: see [Native components](guides/native.md). Rule 5 cannot be read off the emitted text: the lean review in [Evidence and review](guides/evidence.md) checks it.
 
 ## The loop
 
@@ -89,7 +89,7 @@ Read only what the task needs. In the guides, *(checked)* marks a statement that
 | Task | Read |
 |---|---|
 | Any generator: file shape, quoting, guards, stages, deletion, tests | [Writing generators](guides/generators.md) |
-| Turning a design into widgets, blocks, events and action flows | [Native components](guides/native.md) |
+| Turning a design into widgets, blocks, events and action flows; what Code Quality reports | [Native components](guides/native.md) |
 | Calling the MCP: sessions, compile check, dry run, apply, merge, publish, failures | [Studio lifecycle](guides/studio.md) |
 | Comparing before and after, testing the published build, independent review, lean review (what to cut) | [Evidence and review](guides/evidence.md) |
 | REST contracts, overlapping requests, files and media | [Runtime boundaries](guides/runtime.md) |

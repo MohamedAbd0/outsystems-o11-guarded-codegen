@@ -358,6 +358,11 @@ def _returns_early(code):
 
 
 _SHEET_WRITE = re.compile(r"(?<![\w.])([A-Za-z_]\w*(?:\.\w+)*\.StyleSheet)\s*=(?!=)")
+# These two read the raw text: "style" and GetUserId() sit inside string literals.
+_INLINE_STYLE = re.compile(r'\.CustomStyle\s*=(?!=)(?!\s*null\b)|\.Property\s*=\s*"(?i:style)"')
+# ponytail: no opt-out. A call node inside a server action may pass GetUserId(); building server
+# actions is outside this skill. Add an exception when a generator needs one.
+_IDENTITY_ARGUMENT = re.compile(r"SetArgumentValue\s*\([^;]*GetUserId\s*\(")
 
 
 def lint(lambda_code, allow_custom_code=False, keep_layout=()):
@@ -369,6 +374,10 @@ def lint(lambda_code, allow_custom_code=False, keep_layout=()):
     (`allow_custom_code=True`); every action that gets nodes is arranged with layout();
     every If and Assign node has a Label; no style sheet is written twice. `keep_layout` names the C# variables of actions
     someone arranged by hand and the user asked not to rearrange.
+
+    Two more checks keep generated UI out of OutSystems' Code Quality findings: no inline
+    style (`allow_custom_code=True` lifts it, for a value that depends on row data), and no
+    GetUserId() passed as an argument.
     """
     problems = []
     if not lambda_code.startswith(HEAD) or not lambda_code.endswith("}"):
@@ -400,6 +409,14 @@ def lint(lambda_code, allow_custom_code=False, keep_layout=()):
         for marker, what in _CUSTOM_CODE:
             if re.search(marker, code):
                 problems.append(f"The lambda adds {what}. Use native widgets and actions; custom code needs the user's explicit approval.")
+        if _INLINE_STYLE.search(lambda_code):
+            problems.append("The lambda sets an inline style (CustomStyle, or an extended property named style). "
+                            "Put the rule in a class in the theme. A value that depends on row data has no class "
+                            "route: it needs the user's explicit approval.")
+    if _IDENTITY_ARGUMENT.search(lambda_code):
+        problems.append("GetUserId() is passed as an argument. A value filled on the client can be changed by the user: "
+                        "let the server action read the identity itself. (lint cannot tell a call node in a server "
+                        "action, where this is safe, from one on the client.)")
     for target in sorted(set(_SHEET_WRITE.findall(code))):
         if len(re.findall(rf"(?<![\w.]){re.escape(target)}\s*=(?!=)", code)) > 1:
             problems.append(f"{target} is written more than once. A theme's style sheet does not read back inside "

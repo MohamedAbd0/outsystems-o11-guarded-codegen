@@ -12,7 +12,7 @@ All examples use a fictional music catalogue. The skill contains no customer or 
 4. **Lay every action out as a tree.** Generated nodes are arranged, never left stacked.
 5. **Build the least that works.** Nothing unrequested, reuse before building, a native property before an action, a hand-written lambda before a generator. Checks are never cut.
 
-`lambda_kit.lint()` checks rules 1, 3 and 4 on the emitted code. Rule 5 has a review format in `guides/evidence.md`.
+`lambda_kit.lint()` checks rules 1, 3 and 4 on the emitted code. It also reports an inline style and `GetUserId()` passed as an argument, two patterns OutSystems' Code Quality flags. Rule 5 has a review format in `guides/evidence.md`.
 
 ## What is inside
 
@@ -57,7 +57,7 @@ cd skills/o11-reactive-engineering && python3 -m unittest discover -s checks -p 
 
 ## Verification status
 
-- 54 offline tests pass, including one that runs the example in `guides/generators.md` and tests of each command line's exit code.
+- 58 offline tests pass, including one that runs the example in `guides/generators.md` and tests of each command line's exit code.
 - Every C# template was run on Service Studio 11 through the MCP, in memory with a final throw, so nothing was saved: `wire_button.py` end to end (a repeat run passes; a button or handler that already passes a different value, and a row value that does not resolve, are refused), the whole `build_track_card.py` output on a fixture screen (six action nodes on six different points, two instances placed and bound), `layout()` on a flow with a For Each, a Switch, nested Ifs and an exception handler, `remove_client_action`, `find`, `require_unset`, `require_resolved` and `replace_once` (on a block's style sheet; on a theme it compiled). The lookups of `list_blocks.cs` were run and the file compile-checked; the guide example was compile-checked.
 - `append_once` compiled and ran on a theme in a dry run. A theme's style sheet does not read back inside the lambda that wrote it, so the guides allow one write per theme per lambda and `lint` reports a second.
 - `verify_candidate.py` was run on real MCP output: a baseline against a dry run (it listed the `InvalidIconLibrary` error the validator reports after any theme style-sheet write) and runs that did not finish (refused, exit code 2).
@@ -70,5 +70,7 @@ cd skills/o11-reactive-engineering && python3 -m unittest discover -s checks -p 
 Rule 5 and the lean review are adapted, in this skill's own words, from the [Ponytail](https://github.com/DietrichGebert/ponytail) plugin by DietrichGebert (MIT).
 
 Statements marked "from the vendor reference" restate, in this skill's own words, the OutSystems skill [`servicestudio-mcp-oml`](https://github.com/OutSystems/outsystems11-mcp) (MIT) as of its 3 December 2026 version. They were not run for this skill.
+
+Section 7 of `guides/native.md` names patterns from OutSystems' [Code Quality patterns page](https://success.outsystems.com/documentation/11/monitoring_and_troubleshooting_apps/manage_technical_debt/code_analysis_patterns/), read in December 2026. `lint` covers two of them; Code Quality itself was never run on a generated module. The notes on data-view states, accessibility and looking for OutSystems UI patterns first were prompted by two community skills, [arafet-zouari/Outsystems_Skills](https://github.com/arafet-zouari/Outsystems_Skills) and [byahkby/outsystems-mcp-development](https://github.com/byahkby/outsystems-mcp-development): ideas only, in this skill's own words.
 
 Works alongside the vendor Model API contract for the O11 MCP: [setup](https://success.outsystems.com/documentation/11/outsystems_mcp/get_started_with_outsystems_mcp/) · [contract](https://github.com/OutSystems/outsystems11-mcp).
