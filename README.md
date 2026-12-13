@@ -10,8 +10,9 @@ All examples use a fictional music catalogue. The skill contains no customer or 
 2. **Build each component once and reuse it.** A design becomes blocks with typed inputs and events, placed wherever needed.
 3. **Name everything after its job.** `PlayButton`, `TogglePlay`, `IsPlaying`; never `Button2`.
 4. **Lay every action out as a tree.** Generated nodes are arranged, never left stacked.
+5. **Build the least that works.** Nothing unrequested, reuse before building, a native property before an action, a hand-written lambda before a generator. Checks are never cut.
 
-`lambda_kit.lint()` checks rules 1, 3 and 4 on the emitted code.
+`lambda_kit.lint()` checks rules 1, 3 and 4 on the emitted code. Rule 5 has a review format in `guides/evidence.md`.
 
 ## What is inside
 
@@ -23,7 +24,7 @@ Everything lives in `skills/o11-reactive-engineering/`.
 | `guides/generators.md` | Writing a generator: quoting, guards, stages, deletion, tests |
 | `guides/native.md` | Design to native widgets, reusable blocks, names, action flows |
 | `guides/studio.md` | The MCP calls in order: compile check, dry run, apply, merge, publish, failures |
-| `guides/evidence.md`, `guides/runtime.md` | Before/after comparison, browser tests, review; runtime boundaries |
+| `guides/evidence.md`, `guides/runtime.md` | Before/after comparison, browser tests, independent and lean review; runtime boundaries |
 | `tools/lambda_kit.py` | Quoting, lookups, guards, tree layout, stage composition, lint, compile-check and dry-run wrappers |
 | `tools/wire_button.py` | Generator: list-row button → block event → parent screen action |
 | `tools/list_blocks.cs` | Lambda that lists every reusable block in the module and its references |
@@ -61,5 +62,7 @@ cd skills/o11-reactive-engineering && python3 -m unittest discover -s checks -p 
 - Not run: a real apply, merge and publish on a demo module; the Playwright example against a published screen.
 
 ## Related
+
+Rule 5 and the lean review are adapted, in this skill's own words, from the [Ponytail](https://github.com/DietrichGebert/ponytail) plugin by DietrichGebert (MIT).
 
 Works alongside the vendor Model API contract for the O11 MCP: [setup](https://success.outsystems.com/documentation/11/outsystems_mcp/get_started_with_outsystems_mcp/) · [contract](https://github.com/OutSystems/outsystems11-mcp).

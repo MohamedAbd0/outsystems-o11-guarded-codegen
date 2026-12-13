@@ -1,6 +1,6 @@
 # Native components
 
-How a design becomes OutSystems widgets, blocks, events and action flows, following the four house rules in `SKILL.md`. The complete worked example is `examples/build_track_card.py`: read it next to this guide.
+How a design becomes OutSystems widgets, blocks, events and action flows, following the house rules in `SKILL.md`. The complete worked example is `examples/build_track_card.py`: read it next to this guide.
 
 Statements marked *(checked)* were run on Service Studio 11 in December 2026, in memory with a final throw. Re-check them on a different Studio version with a dry run.
 
@@ -40,7 +40,7 @@ Then decide, top to bottom:
 1. A block in the module already does this → place an instance of it.
 2. A referenced block does this → place an instance of it.
 3. The group appears more than once, or has its own state or event → build one new block.
-4. Otherwise → plain widgets inside the screen or block that owns them.
+4. Otherwise → plain widgets inside the screen or block that owns them. A block for a group that appears once and has no state or event of its own is flexibility nobody asked for (house rule 5).
 
 | Situation | Model | Check |
 |---|---|---|

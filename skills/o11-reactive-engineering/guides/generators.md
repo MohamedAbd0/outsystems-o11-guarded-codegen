@@ -66,6 +66,7 @@ if __name__ == "__main__":
 - Write bytes, not `print`: the code must end with `}` and nothing after it, and Arabic must survive whatever encoding the console has.
 - Keep it deterministic: no timestamps, random names or reliance on set order. Two runs on the same inputs print identical text.
 - `UseEnglish` above stands for whatever your module uses to know the language. Inside a block or screen, an expression names its inputs and local variables plainly: `Title`, `UseEnglish`.
+- Mark a deliberate shortcut with a `# ponytail:` comment that names its limit and when to lift it, for example `# ponytail: one card size; add a Size input when a second size is designed`. `grep -rn "# ponytail:" .` lists what was deferred.
 - To use `lambda_kit` from a project, copy `tools/lambda_kit.py` next to the generator; `from lambda_kit import ...` then works with no path line. It is one file with no dependencies.
 
 ## Helpers in `lambda_kit`
@@ -136,6 +137,7 @@ Tests import `patch()` and assert on the string. They run offline in millisecond
 - `lint(patch()) == []`.
 - Two calls give identical output.
 - Each guard appears before the first edit (compare string positions).
+- Every target has its old-value guard (one `require_unset` per widget), so a value someone filled in by hand stops the patch.
 - A component is created once (`count('CreateBlock("TrackCard")') == 1`) and placed as many times as the data says.
 - Hostile values (quotes, line breaks, Arabic, `"); throw`) arrive quoted.
 - The exact expressions the feature depends on are present, so a refactor cannot drop them unnoticed.
