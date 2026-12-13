@@ -65,8 +65,8 @@ if __name__ == "__main__":
 - One generator per feature. Stage functions each return a full lambda; `patch()` returns the one lambda to apply.
 - Write bytes, not `print`: the code must end with `}` and nothing after it, and Arabic must survive whatever encoding the console has.
 - Keep it deterministic: no timestamps, random names or reliance on set order. Two runs on the same inputs print identical text.
-- `UseEnglish` above stands for whatever your module uses to know the language.
-- To use `lambda_kit` from a project, copy `tools/lambda_kit.py` next to the generator, or put its folder on `sys.path` as above. It is one file with no dependencies.
+- `UseEnglish` above stands for whatever your module uses to know the language. Inside a block or screen, an expression names its inputs and local variables plainly: `Title`, `UseEnglish`.
+- To use `lambda_kit` from a project, copy `tools/lambda_kit.py` next to the generator; `from lambda_kit import ...` then works with no path line. It is one file with no dependencies.
 
 ## Helpers in `lambda_kit`
 
@@ -76,7 +76,7 @@ if __name__ == "__main__":
 | `os_literal(value)` | OutSystems Text literal: quotes doubled, line breaks as `NewLine()` |
 | `os_text(value)` | `cs(os_literal(value))`, for `SetValue`, `SetStyle`, `SetArgumentValue` |
 | `choose(flag, a, b)` | OutSystems `If(flag, "a", "b")`; wrap in `cs()` for `SetValue` |
-| `find(var, source, name, what)` | Declares `var` as the one element of `source` with that name; zero or several throw `Expected exactly one <what> named <name>, found N` |
+| `find(var, source, name, what)` | Declares `var` as the one element of `source` with that name; zero or several throw `Expected exactly one <what> named <name>, found N`. It also declares `<var>Found`, so keep `var` unique within a stage |
 | `require_unset(expr, what)` | Throws when an expression already has a value |
 | `require_resolved(expr, what)` | Throws when an expression you just set did not parse or resolve |
 | `replace_once(target, old, new, what)` | Swaps a marker that occurs exactly once in a style sheet |
@@ -124,10 +124,10 @@ Keep a full builder only for elements that are wholly generated (`examples/build
 
 ## Deleting
 
-- `remove_client_action(name)` refuses when the action is missing, public, a function, or called from anywhere in the module. The call search covers nodes inside screen and block actions *(checked)*. A function is refused because expressions can call it and no search sees that.
+- `remove_client_action(name)` refuses when the action is missing, public, a function, or still referenced anywhere in the module. The search covers call nodes inside screen and block actions *(checked)*. A widget event cannot point at a module client action at all: the API refuses the assignment *(checked)*. A function is refused because expressions can call it and no search sees that.
 - For any other kind of element there is no usage search. Look for every reference yourself (call nodes by `Action`, widget events by `Destination`, event handlers by `Handler`) and throw if one remains.
 - Clearing the default child of a button you just created is construction, not deletion.
-- Retiring an old feature is its own generator that the user runs on purpose, never part of a default `patch()`.
+- Delete only what the user asked to delete, in a stage of its own at the end. Never add a deletion to a patch on your own initiative; retiring a whole feature is a separate generator the user runs on purpose.
 
 ## Testing the emitted text
 

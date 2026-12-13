@@ -149,16 +149,22 @@ def remove_client_action(name):
     """C# statements that delete one module client action, only when that is safe.
 
     Throws when the action is missing, public (another module may call it), a function
-    (expressions may call it, which no search here can see) or still called from any flow.
+    (expressions may call it, which no search here can see), or still referenced anywhere
+    in the module: a call node, a widget or lifecycle event that leads to it, or a block
+    event handler bound to it.
     """
+    events = "OutSystems.Model.UI.Mobile.Events."
     return (
         "{\n"
         f"    var dOld = eSpace.ClientActions.Where(dItem => dItem.Name == {cs(name)}).ToList();\n"
         f"    if (dOld.Count != 1) throw new Exception({cs(f'Expected exactly one client action named {name}, found ')} + dOld.Count);\n"
         f"    if (dOld[0].Public) throw new Exception({cs(f'{name} is public, so another module may call it. Not deleted.')});\n"
         f"    if (dOld[0].Function) throw new Exception({cs(f'{name} is a function, so expressions may call it. Check by hand. Not deleted.')});\n"
-        f"    var dCalls = eSpace.GetAllDescendantsOfType<{NODES}IExecuteClientActionNode>().Count(dNode => dNode.Action == dOld[0]);\n"
-        f"    if (dCalls > 0) throw new Exception({cs(f'{name} is still called from ')} + dCalls + \" place(s). Not deleted.\");\n"
+        f"    var dCalls = eSpace.GetAllDescendantsOfType<{NODES}IExecuteClientActionNode>().Count(dNode => dNode.Action == dOld[0])\n"
+        f"        + eSpace.GetAllDescendantsOfType<{events}IBuiltinEvent>().Count(dEvent => dEvent.Destination == dOld[0])\n"
+        f"        + eSpace.GetAllDescendantsOfType<{events}IUILifeCycleEvent>().Count(dEvent => dEvent.Destination == dOld[0])\n"
+        "        + eSpace.GetAllDescendantsOfType<OutSystems.Model.UI.IEventHandler>().Count(dLink => dLink.Handler == dOld[0]);\n"
+        f"    if (dCalls > 0) throw new Exception({cs(f'{name} is still used in ')} + dCalls + \" place(s). Not deleted.\");\n"
         "    dOld[0].Delete();\n"
         "}"
     )

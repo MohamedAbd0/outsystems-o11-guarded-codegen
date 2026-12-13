@@ -24,7 +24,7 @@ class WireButtonTests(unittest.TestCase):
 
     def test_scopes(self):
         patch = generate(self.spec)
-        self.assertIn('SetArgumentValue(payload, "Tracks.Current.Key")', patch)
+        self.assertIn('SetArgumentValue(payload, "GetTracks.List.Current.Track.Id")', patch)
         self.assertIn('subscription.SetArgumentValue(accepted, "TrackKey")', patch)
         self.assertIn('w.SourceBlock == component', patch)
         self.assertNotIn("CreateScreenAction", patch)

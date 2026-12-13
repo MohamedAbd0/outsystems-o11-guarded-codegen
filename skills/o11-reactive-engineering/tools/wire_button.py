@@ -2,7 +2,8 @@
 
     python3 wire_button.py spec.json > patch.cs
 
-Everything named in the spec must already exist; nothing is created. The lambda sets the
+Everything named in the spec must already exist; nothing is created, so no action gains
+nodes and no layout is needed. The lambda sets the
 button's On Click to the block event (passing the row's value) and binds that event, on one
 instance of the block, to a screen action. Running it again on the same module changes
 nothing; a button or handler already bound elsewhere stops it.

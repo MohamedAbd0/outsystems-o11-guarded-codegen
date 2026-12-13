@@ -20,7 +20,7 @@ Every tool except `listApps` takes its arguments inside `input`, next to `sessio
 
 If the server lists `startOmlEditSession`, call it once before the first `applyModelApiCode`: every apply needs an open session, including the ones that only throw. It refuses when a session is already open; in that case find out whose it is before continuing.
 
-With the session open, apply `tools/list_blocks.cs` to see which blocks can be reused. It throws its report and saves nothing.
+When the change builds UI, apply `tools/list_blocks.cs` now to see which blocks can be reused. It throws its report and saves nothing. Skip it for a change that only wires or relabels what exists.
 
 `endOmlEditSession` is the only call that closes the session, and it discards everything that was not merged; merging does not close it. Call it when the work on the module is finished or abandoned. A session opened only for a block listing, compile checks or dry runs must be closed too.
 
