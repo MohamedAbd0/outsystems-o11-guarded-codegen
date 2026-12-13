@@ -37,7 +37,7 @@ First prove which build the browser has: assert on something this change added o
 - **Rows**, when the change touches a list. Use two entries that can be told apart. Act on the second and assert that the second one responded. A handler that always takes the first row passes a one-row test.
 - **Stale responses**, when the change starts a request the user can outrun. Delay the request for A, move to B, let B finish, then release A. B and its controls must stay current.
 - **Two languages**, when the screen has both. Same build, viewport and content for each. Assert text direction, wrapping, focus order and enabled state before relying on a screenshot. Test a desktop and a narrow viewport.
-- **Real devices**, when audio permission, the soft keyboard, focus traps or file pickers matter. Use a real target browser.
+- **Real devices**, when audio permission, the soft keyboard, focus traps or file pickers matter. Use a real target browser. On a Mobile app a browser run leaves more out: [Mobile modules](mobile.md), section 4.
 
 `examples/preview.spec.mjs` is a Playwright test for the music example. It reads the app URL from `MUSIC_DEMO_URL`. Its test IDs assume the widgets carry a `data-testid` attribute; where they do not, locate by role and text. Adapt the locators and the two entries to the app under test.
 

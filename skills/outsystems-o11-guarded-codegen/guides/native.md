@@ -76,7 +76,7 @@ Decide who owns each piece of state before generating. The block owns what only 
 
 ## 4. Widget trees
 
-- Reactive UI flows are `eSpace.MobileFlows`; blocks are `IMobileBlock` and screens `IMobileScreen` inside `flow.Nodes`.
+- Reactive and Mobile UI flows are `eSpace.MobileFlows`; blocks are `IMobileBlock` and screens `IMobileScreen` inside `flow.Nodes`.
 - `CreateWidget<T>("Name")` works on a block, a screen, a container, a list, a button and an If branch.
 - New elements are not always empty *(checked)*: a new screen has one default widget and a new button has one default child. Delete the button's child before giving it a label expression, or you ship both. A new block is empty. The vendor reference records the same default text child on a new Link and a new Label, and library blocks whose placeholders are not empty on a new instance: read an instance's `PlaceholdersContent` instead of assuming its names or that it is empty.
 - A List inserts its own row level; widgets you create in the list land in each row.
@@ -148,7 +148,7 @@ This section is about what the generator creates. A finding on something that wa
 |---|---|
 | Inline CSS style | No `CustomStyle` and no extended property named `style`: use a class in the theme. `lint` reports both. A value that depends on row data (the width of a bar) has no class route: ask the user, then `lint(code, allow_inline_style=True)`. The page names the extended property; counting `CustomStyle` as well is this skill's reading of house rule 1 |
 | CSS in the screen's style sheet | Rules go in the theme, not in a screen's `StyleSheet` |
-| Server requests in client events | Do not call a server action from On Initialize, On Ready, On Render or On After Fetch. Loading through the screen's own aggregate or data action is this skill's suggestion; the page's advice is about mobile local storage |
+| Server requests in client events | Do not call a server action from On Initialize, On Ready, On Render or On After Fetch. Loading through the screen's own aggregate or data action is this skill's suggestion; the page's advice is about mobile local storage ([Mobile modules](mobile.md)) |
 | Multiple server requests (Aggregates or actions) inside Client Actions | One server call per client action. When a flow needs several, they belong in one server action: say so, and let the user decide who builds it |
 | Visible disabled button | A button the user is not allowed to use is hidden (`SetVisible(...)` or an `IIfWidget`), not only disabled, and the server action checks the permission anyway. A button disabled while its own save runs is another case and stays visible |
 | Avoid setting Anonymous Roles to access Screens, Avoid setting Registered Roles to access Screens | A screen the generator creates keeps only the roles the user names: remove `eSpace.RegisteredRole`, and ask rather than guess. Never create a role to satisfy this: the vendor reference records that a new role is added to every existing screen. A screen that is public on purpose is still reported, so name it in the report |

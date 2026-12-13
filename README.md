@@ -1,6 +1,6 @@
 # outsystems-o11-guarded-codegen
 
-An agent skill for Claude Code and Codex: write Python generators that emit C# Model API lambdas for native OutSystems 11 Reactive modules, apply them through the Service Studio MCP, and check the result before merge and publish.
+An agent skill for Claude Code and Codex: write Python generators that emit C# Model API lambdas for native OutSystems 11 Reactive and Mobile modules, apply them through the Service Studio MCP, and check the result before merge and publish.
 
 All examples use a fictional music catalogue. The skill contains no customer or project data.
 
@@ -79,6 +79,7 @@ Everything lives in `skills/outsystems-o11-guarded-codegen/`.
 | `guides/generators.md` | Writing a generator: quoting, guards, stages, deletion, tests |
 | `guides/native.md` | Design to native widgets, reusable blocks, names, action flows |
 | `guides/studio.md` | The MCP calls in order: compile check, dry run, apply, merge, publish, failures |
+| `guides/mobile.md` | Mobile modules: local storage, sync, plugins, what a browser test leaves out. Written from documentation |
 | `guides/evidence.md`, `guides/runtime.md` | Before/after comparison, browser tests, independent and lean review; runtime boundaries |
 | `tools/lambda_kit.py` | Quoting, lookups, guards, CSS edits, tree layout, stage composition, lint, compile-check and dry-run wrappers |
 | `tools/wire_button.py` | Generator: list-row button → block event → parent screen action |
@@ -112,12 +113,13 @@ cd skills/outsystems-o11-guarded-codegen && python3 -m unittest discover -s chec
 
 ## Verification status
 
-- 58 offline tests pass, including one that runs the example in `guides/generators.md` and tests of each command line's exit code.
+- 59 offline tests pass, including one that runs the example in `guides/generators.md` and tests of each command line's exit code.
 - Every C# template was run on Service Studio 11 through the MCP, in memory with a final throw, so nothing was saved: `wire_button.py` end to end (a repeat run passes; a button or handler that already passes a different value, and a row value that does not resolve, are refused), the whole `build_track_card.py` output on a fixture screen (six action nodes on six different points, two instances placed and bound), `layout()` on a flow with a For Each, a Switch, nested Ifs and an exception handler, `remove_client_action`, `find`, `require_unset`, `require_resolved` and `replace_once` (on a block's style sheet; on a theme it compiled). The lookups of `list_blocks.cs` were run and the file compile-checked; the guide example was compile-checked.
 - `append_once` compiled and ran on a theme in a dry run. A theme's style sheet does not read back inside the lambda that wrote it, so the guides allow one write per theme per lambda and `lint` reports a second.
 - `verify_candidate.py` was run on real MCP output: a baseline against a dry run (it listed the `InvalidIconLibrary` error the validator reports after any theme style-sheet write) and runs that did not finish (refused, exit code 2).
 - The lambdas that test agents wrote with the skill for the label, new-block and second-screen tasks compiled on Studio. The row-button task's lambda is `wire_button.py`'s own output.
 - Statements marked *(checked)* in the guides were observed that way. Rows marked as coming from the API reference were not run.
+- Nothing was run on a Mobile module. `guides/mobile.md` was written from OutSystems' Code Quality page and mobile documentation, and the tools are expected to work there because the Model API is the same.
 - Not run: a real apply, merge and publish on a demo module; `append_once` refusing a second run after a merge; the Playwright example against a published screen.
 
 ## Related
@@ -126,6 +128,6 @@ Rule 5 and the lean review are adapted, in this skill's own words, from the [Pon
 
 Statements marked "from the vendor reference" restate, in this skill's own words, the OutSystems skill [`servicestudio-mcp-oml`](https://github.com/OutSystems/outsystems11-mcp) (MIT) as of its 3 December 2026 version. They were not run for this skill.
 
-Section 7 of `guides/native.md` names patterns from OutSystems' [Code Quality patterns page](https://success.outsystems.com/documentation/11/monitoring_and_troubleshooting_apps/manage_technical_debt/code_analysis_patterns/), read in December 2026. `lint` covers two of them; Code Quality itself was never run on a generated module. The notes on data-view states, accessibility and looking for OutSystems UI patterns first were prompted by two community skills, [arafet-zouari/Outsystems_Skills](https://github.com/arafet-zouari/Outsystems_Skills) and [byahkby/outsystems-mcp-development](https://github.com/byahkby/outsystems-mcp-development): ideas only, in this skill's own words.
+Section 7 of `guides/native.md` names patterns from OutSystems' [Code Quality patterns page](https://success.outsystems.com/documentation/11/monitoring_and_troubleshooting_apps/manage_technical_debt/code_analysis_patterns/), read in December 2026. `lint` covers two of them; Code Quality itself was never run on a generated module. `guides/mobile.md` names the Mobile patterns from the same page, and points at OutSystems' pages on [mobile best practices](https://success.outsystems.com/documentation/best_practices/development/outsystems_mobile_best_practices/) and [offline sync](https://success.outsystems.com/documentation/11/building_apps/data_management/mobile_performance_strategies_and_offline_optimization/implementing_offline_sync/), which were read only as summaries. The notes on data-view states, accessibility and looking for OutSystems UI patterns first were prompted by two community skills, [arafet-zouari/Outsystems_Skills](https://github.com/arafet-zouari/Outsystems_Skills) and [byahkby/outsystems-mcp-development](https://github.com/byahkby/outsystems-mcp-development): ideas only, in this skill's own words.
 
 Works alongside the vendor Model API contract for the O11 MCP: [setup](https://success.outsystems.com/documentation/11/outsystems_mcp/get_started_with_outsystems_mcp/) · [contract](https://github.com/OutSystems/outsystems11-mcp).

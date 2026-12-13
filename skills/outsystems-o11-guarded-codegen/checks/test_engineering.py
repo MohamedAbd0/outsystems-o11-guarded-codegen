@@ -1,4 +1,5 @@
 import json
+import re
 import os
 from pathlib import Path
 import shutil
@@ -22,6 +23,11 @@ class SkillFileTests(unittest.TestCase):
         value = lines[2][len("description: "):]
         self.assertFalse(": " in value or " #" in value or value[0] in "\"'[{>|*&!%@`", "this breaks an unquoted YAML value")
         self.assertLessEqual(len(value.encode("utf-8")), 1024)
+
+    def test_every_linked_file_exists(self):
+        for page in [ROOT / "SKILL.md", *sorted((ROOT / "guides").glob("*.md"))]:
+            for target in re.findall(r"\]\(([^)#:]+\.(?:md|py|cs|json|mjs))\)", page.read_text(encoding="utf-8")):
+                self.assertTrue((page.parent / target).is_file(), f"{page.name} links to {target}")
 
 
 class WireButtonTests(unittest.TestCase):
