@@ -4,6 +4,36 @@ An agent skill for Claude Code and Codex: write Python generators that emit C# M
 
 All examples use a fictional music catalogue. The skill contains no customer or project data.
 
+## How one change goes
+
+Each check runs before the next step can change more. A failure sends the work back to the generator, not into the module.
+
+```mermaid
+flowchart TD
+    request["Design or change request"] --> generator["Python generator<br/>prints one C# lambda"]
+    subgraph offline["On your machine: Studio is not touched"]
+        tests["Unit tests and lint<br/>catch: quoting, guard order, house rules"]
+    end
+    subgraph unsaved["On Studio: nothing is saved"]
+        compile["Compile check<br/>catches: a member or type that does not exist"]
+        dryrun["Dry run and before/after comparison<br/>catches: a lookup that finds nothing, new errors"]
+    end
+    subgraph session["Edit session: saved as a candidate, can still be discarded"]
+        apply["Apply and read back<br/>catches: a change that did not save as intended"]
+    end
+    subgraph module["The module"]
+        merge["Merge<br/>only when the user accepts"]
+        publish["Publish and browser test<br/>only when the user asks"]
+    end
+    generator --> tests --> compile --> dryrun --> apply --> merge --> publish
+    tests -. fails .-> generator
+    compile -. fails .-> generator
+    dryrun -. fails .-> generator
+    apply -. fails .-> generator
+```
+
+The diagram shows the order of the checks. It is not a measured result: see [Verification status](#verification-status) for what was run.
+
 ## House rules the skill enforces
 
 1. **Native only.** Widgets, blocks, actions and theme CSS. No JavaScript nodes or custom HTML without the user's approval.
