@@ -35,7 +35,7 @@ While a session is open, the read tools show its working copy: the module as it 
 
 When the change builds UI, apply `tools/list_blocks.cs` now to see which blocks can be reused. It throws its report and saves nothing. Skip it for a change that only wires or relabels what exists.
 
-`endOmlEditSession` is the only call that closes the session, and it discards everything that was not merged; merging does not close it. Call it when the work on the module is finished or abandoned. A session opened only for a block listing, compile checks or dry runs must be closed too.
+Merging does not close the session. `endOmlEditSession` closes it and discards everything that was not merged. A reset, or a refresh of references, that discards edits closes it as well (from the vendor reference, not run here), and the next apply then needs a new session. Call it when the work on the module is finished or abandoned. A session opened only for a block listing, compile checks or dry runs must be closed too.
 
 ## 3. Compile check
 
@@ -110,7 +110,7 @@ Confirm the browser is on the new build before testing behaviour: assert on some
 | `Expected exactly one … found 0` | The name or owner is wrong | Read the element again; do not guess a second name |
 | Empty message, nothing saved | The runner crashed | Apply stages one at a time, then halve the failing stage. Usual causes are listed at the end of [Writing generators](generators.md) |
 | Clean, saved, but nothing changed | The lambda did not reach the model | Read back; check the lookups |
-| Saved with a new error | Invalid candidate | Do not merge. Fix forward with another lambda, or `omlReset` |
+| Saved with a new error | Invalid candidate | Do not merge. Fix forward with another lambda, or give the candidate up with `endOmlEditSession` and start again |
 | A new `InvalidIconLibrary` error after editing the theme style sheet | The validator reports it after any write to the theme's style sheet *(checked)*; it is not about your CSS | Leave the icon library alone; the vendor reference records that such edits still merge and publish. `verify_candidate.py` lists it as a new error: name it in the report as the validator's |
 
 A message of 9,000 characters came back whole *(checked)*, so a guard can say exactly what it found.
