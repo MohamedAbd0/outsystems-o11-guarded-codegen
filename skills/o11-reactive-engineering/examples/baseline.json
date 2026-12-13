@@ -1,0 +1,52 @@
+{
+  "module": "MusicCatalogue",
+  "base_revision": "fixture-1",
+  "protected": {
+    "manual-a": {
+      "kind": "screen-action",
+      "parameters": {
+        "selection": "Track Identifier"
+      },
+      "nodes": {
+        "start": {
+          "kind": "Start"
+        },
+        "apply": {
+          "kind": "Assign",
+          "expression": "CurrentTrack = Selection"
+        },
+        "end": {
+          "kind": "End"
+        }
+      },
+      "edges": [
+        [
+          "apply",
+          "next",
+          "end"
+        ],
+        [
+          "start",
+          "next",
+          "apply"
+        ]
+      ],
+      "bindings": {
+        "on_finish": {
+          "key": "catalogue-ui",
+          "arguments": {
+            "highlight": "CurrentTrack"
+          }
+        }
+      }
+    }
+  },
+  "diagnostics": [
+    {
+      "element": "archive-item",
+      "rule": "unused",
+      "severity": "Warning",
+      "detail": "Unused item"
+    }
+  ]
+}

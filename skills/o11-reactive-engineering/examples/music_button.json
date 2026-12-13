@@ -1,0 +1,14 @@
+{
+  "block_flow": "Instruments",
+  "block": "TrackPicker",
+  "list": "TracksList",
+  "button": "PlayPreview",
+  "event": "PreviewRequested",
+  "event_input": "TrackKey",
+  "row_member": "Tracks.Current.Key",
+  "screen_flow": "Catalogue",
+  "screen": "ListeningRoom",
+  "instance": "FeaturedTracks",
+  "handler": "StartPreview",
+  "handler_input": "Selection"
+}
