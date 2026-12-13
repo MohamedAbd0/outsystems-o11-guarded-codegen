@@ -1,42 +1,81 @@
 ---
 name: o11-reactive-engineering
-description: Python generators that emit C# Model API lambdas for a native OutSystems 11 Reactive module, applied through the Service Studio MCP (applyModelApiCode). Use when writing, extending, testing or re-running a Python script that generates O11 edits (widgets, blocks, events, actions, Scripts/CSS, labels), when wiring a list-row button to a parent screen action, when composing several patch stages into one lambda, or when checking a candidate against its baseline before merge and publish. Also for "python generator for OutSystems", "generate the lambda", "مولّد بايثون للـ OutSystems", "سكريبت بايثون يطلع lambda للموديول". For the raw Model API reference use servicestudio-mcp-oml; for reaching Studio on another machine use outsystems-remote-apply-and-test.
+description: Python generators that emit C# Model API lambdas for a native OutSystems 11 Reactive module, applied through the Service Studio MCP (applyModelApiCode). Use when writing, extending, testing or re-running a Python script that generates O11 edits (blocks, widgets, events, actions, labels, CSS), when turning a design or mock-up into native, reusable OutSystems components, when wiring a list-row button to a parent screen action, when action nodes come out stacked and need a tree layout, when generated elements need purpose names, when composing patch stages into one lambda, or when checking a change against the module before merge and publish. Also for "python generator for OutSystems", "generate the lambda", "مولّد بايثون للـ OutSystems", "سكريبت بايثون يطلع lambda للموديول". For the raw Model API reference use servicestudio-mcp-oml; for reaching Studio on another machine use outsystems-remote-apply-and-test.
 ---
 
 # O11 Reactive engineering
 
-Use one change request and one observable acceptance criterion as the unit of work. Respond in the user's language. This package uses an entirely fictional music catalogue. Keep project-specific names and evidence in the active project, outside this reusable skill.
+A generator is a Python file that prints one C# lambda, `eSpace => { ... }`. The Service Studio MCP runs that lambda against the open module with `applyModelApiCode`. Python owns the inputs, the quoting and the tests; the lambda owns the lookups, the guards and the edits. The generator itself never talks to Studio, so its output can be read, tested and checked before anything changes.
 
-## Choose the working path
+Answer in the user's language. Every example here uses a fictional music catalogue; keep real project names and evidence in the project, never in this skill.
 
-| When the request concerns | Read |
-|---|---|
-| A design frame, widgets, blocks, actions, events or refactoring | [Native design and changes](guides/native.md) |
-| Writing or extending a Python generator: quoting, guards, stages, deletion, tests | [Writing Python generators](guides/generators.md) |
-| Model discovery, generating a patch, applying a candidate or release validation | [Studio lifecycle](guides/studio.md) |
-| REST contracts, overlapping operations, media, file handling or cross-view state | [Runtime boundaries](guides/runtime.md), only the relevant section |
-| Regression tests, bilingual presentation, repeatability or independent review | [Evidence and review](guides/evidence.md) |
+## House rules
 
-For a read-only question, inspect only the relevant model elements and answer. For code changes, follow the workflow below. Use the installed O11 Model API contract and the live tool schemas for exact signatures; the `servicestudio-mcp-oml` skill carries that contract, so load it before writing C# when it is installed. Without it, [Studio lifecycle](guides/studio.md) lists the minimum rules. If Studio runs on another machine and `outsystems-remote-apply-and-test` is installed, use it for the connection and the published-site test. Consult the vendor O11 documentation if a version differs. The server runs inside Service Studio; target an open O11 Reactive module.
+These four hold for everything a generator emits. They exist because generated modules are maintained by people in Service Studio afterwards.
 
-## Execute one change
+1. **Native only.** Build the design from OutSystems widgets, blocks, actions and the theme's CSS. Do not emit JavaScript nodes, Scripts or Advanced HTML. If a feature needs a browser capability with no native equivalent, stop, tell the user what is missing, and add custom code only after they agree.
+2. **Build each component once and reuse it.** Check what already exists before creating anything. A visual group that appears twice, or that is a unit in its own right, becomes one block with typed inputs and events, placed wherever it is needed. Never copy a widget tree.
+3. **Name everything after its job.** Every created element gets a short PascalCase name that says what it is for (`PlayButton`, `TogglePlay`, `IsPlaying`), never what it is (`Button2`, `Container1`). If and Assign nodes get a Label.
+4. **Lay every action out as a tree.** Nodes created through the API all land on the same point. Arrange each action you add nodes to with `layout()`.
 
-1. Define the visible behavior, its state owner and the nearest existing native implementation. Record the module, target environment, Studio version, revision and baseline diagnostics when available. Identify manual actions and contracts that must survive the edit.
-2. Map the design to native widgets, state, data, events and navigation. Use an existing block when its public behavior matches. Read the widget and action graph before selecting the edit scope.
-3. Prefer a Python generator to emit a reviewable C# lambda; build it with `tools/lambda_kit.py` and [the generator guide](guides/generators.md). Keep inputs explicit, choose elements by ownership and stable identity, and preserve references. Separate generated content from manually maintained logic. Keep network actions outside the generator.
-4. Inspect the emitted C#. Compare inputs, types, destinations, graph edges and side effects. Exercise the helper offline on clean, repeated and conflicting input. When a helper cannot represent the intended operation, extend and test it before applying its output.
-5. Apply the reviewed lambda to a candidate using the live MCP contract. Inspect the candidate path, errors, changed graph and unaffected contracts. Compare normalized baseline and candidate evidence before merging. Reinspect the baseline if Studio changed during the work.
-6. Merge when the change is accepted. Publish only when the user explicitly asks for it, and report a blocked publish as blocked. Identify the published revision or a verified build marker, then run the browser scenario on that build. A simulator, screenshot or static check proves only the property it observed.
-7. Report the edited elements, checks run, remaining checks, and the observed revision. For a review workflow, let one agent own the model edits and give a second agent an independent, bounded test or review task.
+`lambda_kit.lint()` checks rules 1, 3 and 4 on the emitted text. Rule 2 is a design decision: see [Native components](guides/native.md).
 
-## Rehearse offline
+## The loop
 
-From this skill directory, run Python 3.9+ using the standard library:
+1. **Look before writing.** Call `createSessionToken` once and `listApps` to confirm the module. Read the screen, block or action you will touch (`getScreen`, `getWebBlock`, `getClientAction`) and save `getValidationMessages` as the baseline. Then open an edit session and apply `tools/list_blocks.cs` to list the blocks you can reuse; it throws by design and saves nothing.
+2. **Write the generator.** Start from [Writing generators](guides/generators.md) and `tools/lambda_kit.py`. For anything that creates UI or action flows, read [Native components](guides/native.md) and copy the shape of `examples/build_track_card.py`. For the common case of a list-row button that must call an action on the parent screen, `tools/wire_button.py` already does it from a JSON spec.
+3. **Test offline.** Unit tests on the emitted text, and `lint()` must return nothing.
+4. **Check against Studio without changing it.** Compile check, then dry run, then compare the dry run's diagnostics with the baseline. [Studio lifecycle](guides/studio.md) has the exact calls.
+5. **Apply for real**, read the changed elements back, and compare again.
+6. **Merge** when the user accepts the change. **Publish only when the user asks for it.**
+7. **Test the published build** in a browser and report: what changed, which checks ran, which did not.
+
+Stop and report as soon as a step fails. A guard that throws is the generator working: nothing was saved.
+
+## What each check proves
+
+| Check | Proves | Does not prove |
+|---|---|---|
+| Unit tests and `lint()` | Quoting, guard order, house rules, deterministic output | That a member or type exists |
+| Compile check | Every member and type exists in this Studio version | That the lookups find anything |
+| Dry run plus `verify_candidate.py` | The lambda runs on this module; which diagnostics it adds | What is saved, or how it behaves |
+| Apply and read back | The saved candidate holds the change | What the user sees |
+| Browser test on the published build | The behaviour | — |
+
+Say which rung you reached. "Tests pass" is not "it works in the module".
+
+## Tools
+
+Run from this folder with Python 3.9+; nothing to install.
 
 ```sh
-python3 tools/wire_button.py examples/music_button.json > candidate.cs
-python3 -m unittest discover -s checks -p 'test_*.py' -v
-python3 tools/verify_candidate.py examples/baseline.json examples/candidate.json
+python3 tools/wire_button.py examples/music_button.json > patch.cs     # a ready generator, driven by a spec
+python3 examples/build_track_card.py > patch.cs                        # a full builder to copy from
+python3 tools/lambda_kit.py lint patch.cs                              # house rules and host contract
+python3 tools/lambda_kit.py compile-check patch.cs > patch.compile.cs  # expect "COMPILED"
+python3 tools/lambda_kit.py dry-run patch.cs > patch.dryrun.cs         # expect "DRYRUN"
+python3 tools/verify_candidate.py before/ after/                       # new diagnostics, protected elements
+python3 -m unittest discover -s checks -p 'test_*.py'                  # this skill's own tests
 ```
 
-`lambda_kit.py` gives the quoting, stage-composition and unique-marker helpers every generator needs. The `wire_button.py` generator wires an existing button to an existing single-input block event, then an existing instance to a single-input screen action. It covers one operation. The evidence checker compares normalized data, never raw OML. Its passing result requires separate live readback and browser verification. See [fixture contract and runtime checks](guides/evidence.md).
+| File | Use |
+|---|---|
+| `tools/lambda_kit.py` | Import in every generator: quoting, lookups, guards, `layout()`, `combine()`, `lint()`, and the two wrappers |
+| `tools/wire_button.py` | Button in a list row → block event → screen action on the parent. `--help` lists the spec fields |
+| `tools/list_blocks.cs` | Lambda that reports every block in the module and its references |
+| `tools/verify_candidate.py` | Compares two folders of raw MCP output: before and after |
+| `examples/build_track_card.py` | Worked generator: a block built once, placed twice, an action laid out as a tree |
+
+## Guides
+
+Read only what the task needs.
+
+| Task | Read |
+|---|---|
+| Any generator: file shape, quoting, guards, stages, deletion, tests | [Writing generators](guides/generators.md) |
+| Turning a design into widgets, blocks, events and action flows | [Native components](guides/native.md) |
+| Calling the MCP: sessions, compile check, dry run, apply, merge, publish, failures | [Studio lifecycle](guides/studio.md) |
+| Comparing before and after, testing the published build, independent review | [Evidence and review](guides/evidence.md) |
+| REST contracts, overlapping requests, files and media | [Runtime boundaries](guides/runtime.md) |
+
+The `servicestudio-mcp-oml` skill holds the full Model API reference. Load it when you need a member this skill does not show; grep its `docs/` for the interface name rather than reading it through. If Studio runs on another machine, `outsystems-remote-apply-and-test` covers the connection.

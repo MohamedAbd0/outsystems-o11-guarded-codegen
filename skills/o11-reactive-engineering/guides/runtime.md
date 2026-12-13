@@ -1,6 +1,6 @@
 # Runtime boundaries
 
-Use only the section relevant to the current feature. The examples describe a fictional music catalogue.
+Use only the section relevant to the current feature. The examples describe a fictional music catalogue. Where a section mentions a browser adapter (a real file, the microphone, audio, the clipboard), that is custom code: under house rule 1 it needs the user's agreement first and stays as small as the capability requires.
 
 ## Typed services
 

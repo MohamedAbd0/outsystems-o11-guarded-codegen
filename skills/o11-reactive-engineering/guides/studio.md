@@ -1,13 +1,106 @@
 # Studio lifecycle
 
-1. Open the target Reactive module. Register and connect the Service Studio MCP integration in the selected host. Discover the tools and schemas; call `createSessionToken` once and reuse the token on every call (the user approves it in Studio). Read the target module name and revision or equivalent baseline evidence. Keep environment-specific configuration in the host.
-2. Inspect the relevant screen, block or action. Record stable element identities, existing links and diagnostic details. Check for unsaved manual changes and agree how they enter the baseline before generating a candidate.
-3. Python emits the code string. The O11 write operation uses a C# lambda of the form `eSpace => { ... }` with the OutSystems Model API. Use verified members and imports for the installed Studio version. Minimum contract: the code is the full lambda and ends with `}` with nothing after it; never call `eSpace.Save` (the host does); `imports` is required and may be `[]`, and only `OutSystems.Model.*` namespaces are accepted, so write other types fully qualified; `Console`, reflection and `System.`-qualified names are rejected. Keep apply, merge and publish outside the helper.
-4. Submit through `applyModelApiCode` when in scope. A compilation error, a runtime exception, or a missing candidate path requires diagnosis. An exception saves nothing. An empty exception message with no saved candidate means Studio itself failed: retry with a smaller lambda. A clean run that changed nothing is also possible, so always read back. A saved candidate can carry TrueChange errors. Read back the actual element and expected model changes.
-5. Compare diagnostics by stable element and rule identity, severity and available message detail. Equal counts can hide a new error replacing an old one. Review manual action nodes, edges, expressions, parameters, bindings and public keys using consistent exports. New errors block acceptance; baseline errors remain visible and can still block publication. Report warnings with their location and disposition.
-6. Review the diff in Compare and Merge under the configured write mode. If the live module changed meanwhile, refresh discovery and regenerate against the new baseline. Identify exactly which candidate was accepted. Merge a candidate once; never merge the same file again. Publish only on an explicit request from the user, using the environment's actual gates, and treat a blocked publish as a result to report.
-7. Inspect the published revision or a verifiable build marker. If shared assets are cached, prove the client is serving the target build. Report unknown deployment identity explicitly. Preserve the pre-change module revision or recovery point when the project provides one.
+The calls, in order, for taking a generated lambda from text to a published module. Tool names are those of the Service Studio MCP for O11; check the tool list of your server, because the set differs between versions.
 
-For Figma, read the selected frame and compare its design with the native implementation. Treat generated web snippets as design evidence. For a remote workstation, confirm Studio-side module access and browser-side access to the published demo independently, using the organization's approved connection. Do not embed addresses or credentials in examples.
+Every tool except `listApps` takes its arguments inside `input`, next to `sessionToken`, and names the module with `eSpaceName`:
+
+```json
+{ "sessionToken": "<token>", "input": { "eSpaceName": "MusicCatalogue", "imports": [], "code": "eSpace => { ... }" } }
+```
+
+## 1. Connect and look
+
+1. `createSessionToken`, once per session. The user approves it in Studio. Reuse the token on every call.
+2. `listApps` to confirm the module is open and get its exact name.
+3. Read what you will touch: `getScreen`, `getWebBlock`, `getClientAction` (pass `includeJson: "Never"`).
+4. Baseline: call `getValidationMessages` with no filter and save the JSON as `before/messages.json`. Save the read output of every element the change must not touch as `before/<Name>.txt`.
+5. If the user has unsaved manual work in the module, agree how it enters the baseline before going on.
+
+## 2. Open an edit session
+
+If the server lists `startOmlEditSession`, call it once before the first `applyModelApiCode`: every apply needs an open session, including the ones that only throw. It refuses when a session is already open; in that case find out whose it is before continuing.
+
+With the session open, apply `tools/list_blocks.cs` to see which blocks can be reused. It throws its report and saves nothing.
+
+`endOmlEditSession` is the only call that closes the session, and it discards everything that was not merged; merging does not close it. Call it when the work on the module is finished or abandoned. A session opened only for a block listing, compile checks or dry runs must be closed too.
+
+## 3. Compile check
+
+```sh
+python3 tools/lambda_kit.py compile-check patch.cs > patch.compile.cs
+```
+
+Apply `patch.compile.cs`. The lambda's own statements sit behind a condition that is never true, so they compile and do not run.
+
+| Response | Meaning |
+|---|---|
+| `exceptionMessage: "COMPILED"` | Every member and type exists. Go on |
+| An MCP tool error instead of a result | Compile error or sandbox rejection. The message names the line; fix the generator |
+
+## 4. Dry run
+
+```sh
+python3 tools/lambda_kit.py dry-run patch.cs > patch.dryrun.cs
+```
+
+Apply `patch.dryrun.cs`. The edits run in memory, then the final throw discards them.
+
+| Response | Meaning |
+|---|---|
+| `exceptionMessage: "DRYRUN"`, `mutatedOmlPath: ""` | The lambda ran to the end. Nothing was saved |
+| Another `exceptionMessage` | A guard or a lookup stopped it. The message says which. Nothing was saved |
+| Empty `exceptionMessage` and empty `mutatedOmlPath` | The runner crashed. See "When it fails" |
+
+The response carries `validationMessages` for the model as edited. Save the whole response as `after/messages.json` and run:
+
+```sh
+python3 tools/verify_candidate.py before/ after/
+```
+
+A new error means the change is not ready. Read every new warning: some are the honest state of a half-built feature (an action nothing calls yet), others are mistakes.
+
+## 5. Apply
+
+Apply `patch.cs` itself. A clean run returns a non-empty `mutatedOmlPath`: keep it, the merge needs it. Then:
+
+- Read the changed elements back with the read tools. They follow the candidate, not the live module.
+- Call `getValidationMessages` again, save it as `after/messages.json`, read the protected elements into `after/`, and run `verify_candidate.py` again.
+- If a second lambda is needed, apply it now: edits chain on the candidate. Keep the newest `mutatedOmlPath`.
+
+A clean run can still be wrong: a lambda that touches nothing saves an unchanged candidate, and a candidate can be saved with errors in it. That is why the read back and the comparison are not optional.
+
+## 6. Merge, then publish if asked
+
+- `omlMerge` with `eSpaceName` and the newest `mutatedOmlPath`, once, when the user accepts the change. Never merge the same file twice.
+- `merged: false` gives no reason in the response: Studio shows it in a dialog. Ask the user what it says. Do not retry the same file; reset, fix the cause, apply again.
+- After the merge, a flow that is open in Studio keeps its old drawing until the user leaves it and comes back. Say so.
+- `omlPublish` only when the user asks to publish. It publishes the live module, so merge first, and it needs a permission the user grants in Studio; `status: "blocked"` is a result to report, not to work around.
+- `omlReset` drops an unmerged candidate.
+- `omlRefreshReferences` also drops the candidate from view. Refresh before starting, or after merging.
+
+## 7. After publishing
+
+Confirm the browser is on the new build before testing behaviour: a build marker on the page, or the changed CSS as served. See [Evidence and review](evidence.md).
+
+## When it fails
+
+| What you see | Cause | Do |
+|---|---|---|
+| Tool error mentioning a type or member | Compile error | Check the member in the `servicestudio-mcp-oml` docs |
+| Tool error mentioning `Console`, `System` or an import | Sandbox | Remove it; write types in full |
+| Your own guard message | Wrong input or the module is not in the expected state | Fix the input, or stop and tell the user |
+| `Expected exactly one … found 0` | The name or owner is wrong | Read the element again; do not guess a second name |
+| Empty message, nothing saved | The runner crashed | Apply stages one at a time, then halve the failing stage. Usual causes are listed at the end of [Writing generators](generators.md) |
+| Clean, saved, but nothing changed | The lambda did not reach the model | Read back; check the lookups |
+| Saved with a new error | Invalid candidate | Do not merge. Fix forward with another lambda, or `omlReset` |
+| A new `InvalidIconLibrary` error after editing the theme style sheet | The validator, not your change | Expected; leave the icon library alone (vendor reference) |
+
+A message of 9,000 characters came back whole *(checked)*, so a guard can say exactly what it found.
+
+## Other setups
+
+- Studio on another machine: the `outsystems-remote-apply-and-test` skill covers the connection. Confirm access to Studio and access to the published app separately.
+- Designs in Figma: read the frame as the source for section 1 of [Native components](native.md). Generated web code from a design tool is a picture of the design, not something to paste into the module.
+- Keep addresses, credentials and environment names in the project, never in a generator or in this skill.
 
 Public references: [O11 MCP setup](https://success.outsystems.com/documentation/11/outsystems_mcp/get_started_with_outsystems_mcp/) · [O11 MCP contract](https://github.com/OutSystems/outsystems11-mcp).

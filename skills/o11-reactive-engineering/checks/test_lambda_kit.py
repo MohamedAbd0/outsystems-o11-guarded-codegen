@@ -4,7 +4,8 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from lambda_kit import body, combine, cs, os_literal, os_text, replace_once
+from lambda_kit import (body, choose, combine, compile_check, cs, dry_run, find, layout, lint, os_literal,
+                        os_text, remove_client_action, replace_once, require_resolved, require_unset)
 
 
 class QuotingTests(unittest.TestCase):
@@ -52,8 +53,8 @@ class ComposeTests(unittest.TestCase):
 
 class ReplaceOnceTests(unittest.TestCase):
     def test_guard_precedes_assignment(self):
-        code = replace_once("script.JavaScript", ".badge{display:none}", "", "hidden badge")
-        self.assertLess(code.index("throw"), code.index("script.JavaScript = "))
+        code = replace_once("theme.StyleSheet", ".badge{display:none}", "", "hidden badge")
+        self.assertLess(code.index("throw"), code.index("theme.StyleSheet = "))
         self.assertIn('"Marker missing or not unique: hidden badge"', code)
         self.assertNotIn("System.", code)  # the Studio sandbox rejects System.* names
         self.assertIn("StringComparison.Ordinal", code)  # culture-free search, matters for Arabic text
@@ -73,6 +74,92 @@ class ReplaceOnceTests(unittest.TestCase):
     def test_empty_marker_rejected(self):
         with self.assertRaises(ValueError):
             replace_once("theme.StyleSheet", "", "x", "nothing")
+
+
+class GuardTests(unittest.TestCase):
+    def test_choose_quotes_both_values(self):
+        self.assertEqual(choose("UseEnglish", 'Say "hi"', "قل"), 'If(UseEnglish, "Say ""hi""", "قل")')
+        with self.assertRaises(ValueError):
+            choose("", "a", "b")
+
+    def test_find_throws_unless_exactly_one(self):
+        code = find("badge", "block.Widgets", 'Odd "Name"', "expression")
+        self.assertLess(code.index("badgeFound.Count != 1"), code.index("var badge = badgeFound[0];"))
+        self.assertIn(cs('Odd "Name"'), code)  # the name arrives quoted, never pasted in raw
+        with self.assertRaises(ValueError):
+            find("not a name", "x", "y", "z")
+
+    def test_expression_checks(self):
+        self.assertIn("title.Value != null", require_unset("title.Value", "Title"))
+        self.assertIn("title.Value.Type == null", require_resolved("title.Value", "Title"))
+
+    def test_delete_refuses_before_it_deletes(self):
+        code = remove_client_action("LegacyPlay")
+        for guard in ("dOld.Count != 1", ".Public", ".Function", "dCalls > 0"):
+            self.assertLess(code.index(guard), code.index(".Delete()"))
+        self.assertEqual(code.count(".Delete()"), 1)
+
+
+class LayoutTests(unittest.TestCase):
+    def test_layout_only_moves_nodes(self):
+        code = layout("save")
+        self.assertEqual(code.count("{"), code.count("}"))
+        self.assertIn("var lNodes = save.Nodes", code)
+        import re
+        written = set(re.findall(r"\w\.(\w+) = ", code))  # every property the block assigns
+        self.assertEqual(written, {"HorizontalPosition", "VerticalPosition"})
+        for forbidden in ("Create", ".Delete(", "Target =", "SetCondition"):
+            self.assertNotIn(forbidden, code)
+        with self.assertRaises(ValueError):
+            layout("save; eSpace")
+
+
+class WrapperTests(unittest.TestCase):
+    code = 'eSpace => {\n    var x = 1;\n}'
+
+    def test_compile_check_runs_nothing_and_dry_run_saves_nothing(self):
+        check = compile_check(self.code)
+        self.assertLess(check.index("if (eSpace == null) {"), check.index("var x = 1;"))
+        self.assertTrue(check.endswith('throw new Exception("COMPILED");\n}'))
+        dry = dry_run(self.code)
+        self.assertLess(dry.index("var x = 1;"), dry.index('throw new Exception("DRYRUN");'))
+        self.assertTrue(dry.endswith("}"))
+
+
+class LintTests(unittest.TestCase):
+    def problems(self, statements, **options):
+        return lint("eSpace => {\n" + statements + "\n}", **options)
+
+    def test_clean_code_passes(self):
+        self.assertEqual(self.problems('var frame = card.CreateWidget<X.IContainer>("CardFrame");'), [])
+
+    def test_names_say_what_the_element_is_for(self):
+        for bad in ('card.CreateWidget<X.IContainer>();', 'card.CreateWidget<X.IContainer>("Container2");',
+                    'flow.CreateBlock("my block");', 'card.CreateLocalVariable("Temp");'):
+            with self.subTest(bad=bad):
+                self.assertEqual(len(self.problems(bad)), 1)
+        # an expression is not a name
+        self.assertEqual(self.problems('stop.CreateAssignment("IsPlaying", "False");'), [])
+
+    def test_custom_code_needs_approval(self):
+        for bad in ("var js = act.CreateNode<N.IJavaScriptNode>(\"RunScript\");\n" + layout("act"),
+                    'var html = card.CreateWidget<X.IAdvancedHtml>("RawMarkup");'):
+            with self.subTest(bad=bad):
+                self.assertEqual(len(self.problems(bad)), 1)
+                self.assertEqual(self.problems(bad, allow_custom_code=True), [])
+        # the words inside a text value are not code
+        self.assertEqual(self.problems('title.SetValue("\\"IJavaScriptNode Console. System.IO\\"");'), [])
+
+    def test_every_action_with_nodes_is_laid_out_and_labelled(self):
+        nodes = 'var begin = save.CreateNode<N.IStartNode>();\nvar check = save.CreateNode<N.IIfNode>();'
+        self.assertEqual(len(self.problems(nodes)), 2)  # no layout, no label
+        self.assertEqual(self.problems(nodes + '\ncheck.Label = "HasTitle";\n' + layout("save")), [])
+
+    def test_host_contract(self):
+        self.assertTrue(lint("eSpace => {\n}\n"))  # trailing newline
+        self.assertEqual(len(self.problems("eSpace.Save(path);")), 1)
+        self.assertEqual(len(self.problems("System.IO.File.Delete(path);")), 1)
+        self.assertEqual(self.problems("var t = OutSystems.Model.Logic.Nodes.IStartNode;"), [])
 
 
 if __name__ == "__main__":

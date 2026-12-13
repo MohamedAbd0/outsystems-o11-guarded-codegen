@@ -1,0 +1,17 @@
+(OutSystems.Model.IESpace eSpace) => {
+
+    /*** creating IScreenAction 'StartPreview' ***/
+    var startPreview = catalogue.CreateScreenAction("StartPreview");
+
+    var setCurrent = startPreview.CreateNode<OutSystems.Model.Logic.Nodes.IAssignNode>();
+    setCurrent.Label = "SetCurrentTrack";
+    var assignment = setCurrent.CreateAssignment("CurrentTrack", "Selection");
+
+    var endNode = startPreview.CreateNode<OutSystems.Model.Logic.Nodes.IEndNode>();
+    setCurrent.Target = endNode;
+
+    var startNode = startPreview.CreateNode<OutSystems.Model.Logic.Nodes.IStartNode>();
+    startNode.Target = setCurrent;
+
+    var selection = startPreview.CreateInputParameter("Selection");
+}

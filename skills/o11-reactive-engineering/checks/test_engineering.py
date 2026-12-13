@@ -1,27 +1,26 @@
-import copy
 import json
 from pathlib import Path
+import shutil
 import sys
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "tools"))
-from verify_candidate import compare, validate
+sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "examples")]
+import build_track_card
+from lambda_kit import lint
+from verify_candidate import compare
 from wire_button import generate
 
 
-def example(name):
-    return json.loads((ROOT / "examples" / (name + ".json")).read_text(encoding="utf-8"))
-
-
-class GeneratorTests(unittest.TestCase):
+class WireButtonTests(unittest.TestCase):
     def setUp(self):
-        self.spec = example("music_button")
+        self.spec = json.loads((ROOT / "examples" / "music_button.json").read_text(encoding="utf-8"))
 
     def test_repeat(self):
         patch = generate(self.spec)
         self.assertEqual(patch, generate(dict(reversed(list(self.spec.items())))))
-        self.assertTrue(patch.startswith("eSpace => {") and patch.endswith("}"))
+        self.assertEqual(lint(patch), [])
 
     def test_scopes(self):
         patch = generate(self.spec)
@@ -38,55 +37,87 @@ class GeneratorTests(unittest.TestCase):
             self.assertLess(patch.index(guard), edit)
 
     def test_invalid_spec(self):
-        for field, value in [("unexpected","x"), ("row_member","Tracks[0].Key"), ("button",None)]:
+        for field, value in [("unexpected", "x"), ("row_member", "Tracks[0].Key"), ("button", None)]:
             with self.subTest(field=field), self.assertRaises(ValueError):
-                generate(dict(self.spec, **{field:value}))
+                generate(dict(self.spec, **{field: value}))
+
+
+class TrackCardExampleTests(unittest.TestCase):
+    """The worked example is the reference for the house rules, so it must obey them."""
+
+    def setUp(self):
+        self.patch = build_track_card.patch()
+
+    def test_deterministic_and_clean(self):
+        self.assertEqual(self.patch, build_track_card.patch())
+        self.assertEqual(lint(self.patch), [])
+
+    def test_component_is_built_once_and_placed_per_card(self):
+        self.assertEqual(self.patch.count('CreateBlock("TrackCard")'), 1)
+        self.assertEqual(self.patch.count("use.SourceBlock = card;"), len(build_track_card.CARDS))
+
+    def test_guards_come_before_the_first_creation(self):
+        stage = build_track_card.card_stage()
+        self.assertLess(stage.index("TrackCard already exists"), stage.index("CreateBlock"))
+        stage = build_track_card.screen_stage()
+        self.assertLess(stage.index("already on the screen"), stage.index("CreateWidget"))
+
+    def test_text_values_are_quoted_for_both_languages(self):
+        self.assertIn(r'"\"Glass \"\"Live\"\" Harbour\""', self.patch)
+
+    def test_script_prints_exactly_the_lambda(self):
+        import subprocess
+        out = subprocess.run([sys.executable, str(ROOT / "examples" / "build_track_card.py")],
+                             capture_output=True, check=True).stdout.decode("utf-8")
+        self.assertEqual(out, self.patch)
 
 
 class EvidenceTests(unittest.TestCase):
     def setUp(self):
-        self.before = example("baseline")
-        self.after = example("candidate")
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.folder)
+        for side in ("before", "after"):
+            shutil.copytree(ROOT / "examples" / side, self.folder / side)
+        self.before, self.after = self.folder / "before", self.folder / "after"
+
+    def messages(self, side, change):
+        path = self.folder / side / "messages.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        change(data["validationMessages"])
+        path.write_text(json.dumps(data), encoding="utf-8")
 
     def test_clean(self):
-        self.assertEqual(compare(self.before, self.after), ([], []))
+        self.assertEqual(compare(self.before, self.after), ([], [], []))
 
-    def test_manual_binding(self):
-        self.after["protected"]["manual-a"]["bindings"]["on_finish"]["key"]="elsewhere"
-        self.assertIn("changed protected element manual-a.bindings", compare(self.before,self.after)[0])
+    def test_swapped_error_is_caught_at_equal_counts(self):
+        self.messages("before", lambda found: found[0].update(type="Error"))
+        self.messages("after", lambda found: found[0].update(type="Error", ownerKey="another-element", ownerPath="/Other"))
+        errors, _, resolved = compare(self.before, self.after)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("/Other", errors[0])
+        self.assertEqual(len(resolved), 1)
 
-    def test_missing_manual_element(self):
-        self.after["protected"].clear()
-        self.assertTrue(compare(self.before,self.after)[0])
+    def test_new_warning_is_reported_not_failed(self):
+        self.messages("after", lambda found: found.append(dict(found[0], id="AnotherRule")))
+        errors, warnings, _ = compare(self.before, self.after)
+        self.assertEqual((errors, len(warnings)), ([], 1))
 
-    def test_manual_body_and_branch(self):
-        for field, value in [("nodes",{}), ("edges",[["start","next","end"]])]:
-            with self.subTest(field=field):
-                altered=copy.deepcopy(self.after)
-                altered["protected"]["manual-a"][field]=value
-                self.assertTrue(compare(self.before,altered)[0])
+    def test_protected_element_changed_or_missing(self):
+        target = self.after / "StartPreview.txt"
+        target.write_text(target.read_text(encoding="utf-8").replace("Selection", "Other"), encoding="utf-8")
+        self.assertIn("StartPreview.txt", compare(self.before, self.after)[0][0])
+        target.unlink()
+        self.assertIn("missing", compare(self.before, self.after)[0][0])
 
-    def test_equal_error_counts(self):
-        diag=self.before["diagnostics"][0]
-        diag["severity"]="error"
-        self.after["diagnostics"]=[dict(diag, element="new-location")]
-        self.assertTrue(compare(self.before,self.after)[0])
+    def test_trailing_whitespace_is_not_a_change(self):
+        target = self.after / "StartPreview.txt"
+        target.write_text(target.read_text(encoding="utf-8").replace("\n", "  \r\n") + "\n\n", encoding="utf-8")
+        self.assertEqual(compare(self.before, self.after)[0], [])
 
-    def test_new_warning(self):
-        diag=dict(self.before["diagnostics"][0], rule="new-rule")
-        self.after["diagnostics"]=[diag]
-        errors,warnings=compare(self.before,self.after)
-        self.assertFalse(errors)
-        self.assertEqual(len(warnings),1)
-
-    def test_wrong_revision(self):
-        self.after["base_revision"]="unrelated"
-        self.assertTrue(compare(self.before,self.after)[0])
-
-    def test_incomplete_evidence(self):
-        del self.before["protected"]["manual-a"]["bindings"]
+    def test_unusable_input_is_refused(self):
+        (self.after / "messages.json").write_text("{}", encoding="utf-8")
         with self.assertRaises(ValueError):
-            validate(self.before)
+            compare(self.before, self.after)
 
 
 if __name__ == "__main__":

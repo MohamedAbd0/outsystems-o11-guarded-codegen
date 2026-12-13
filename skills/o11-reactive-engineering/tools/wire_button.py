@@ -1,4 +1,29 @@
-"""Emit C# for existing native O11 model elements. Python 3.9+, standard library."""
+"""Wire a button in a list row to an action on the screen that uses the block.
+
+    python3 wire_button.py spec.json > patch.cs
+
+Everything named in the spec must already exist; nothing is created. The lambda sets the
+button's On Click to the block event (passing the row's value) and binds that event, on one
+instance of the block, to a screen action. Running it again on the same module changes
+nothing; a button or handler already bound elsewhere stops it.
+
+Spec fields (all required, see examples/music_button.json):
+
+  block_flow     UI flow that holds the block
+  block          the block
+  list           List widget inside the block
+  button         Button inside that list
+  event          block event the click raises; it must have exactly one input
+  event_input    name of that input
+  row_member     the row's value to send, e.g. GetTracks.List.Current.Track.Id
+  screen_flow    UI flow that holds the screen
+  screen         the screen
+  instance       name of the block's instance on that screen
+  handler        screen action that handles the event; exactly one input, same type as the event's
+  handler_input  name of that input
+
+Python 3.9+, standard library.
+"""
 import argparse
 import json
 from pathlib import Path
@@ -62,15 +87,16 @@ def generate(spec):
     for key, value in spec.items():
         pattern = ROW_MEMBER if key == "row_member" else IDENTIFIER
         if not isinstance(value, str) or not pattern.fullmatch(value):
-            raise ValueError(f"Unsupported {key}: expected {pattern.pattern}")
+            expected = "a row value such as GetTracks.List.Current.Track.Id" if key == "row_member" else "a plain name"
+            raise ValueError(f"Unsupported {key}: expected {expected}")
     return LAMBDA.substitute({key: json.dumps(value) for key, value in spec.items()})
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("spec", type=Path)
     args = parser.parse_args()
     try:
-        sys.stdout.write(generate(json.loads(args.spec.read_text(encoding="utf-8"))))
+        sys.stdout.buffer.write(generate(json.loads(args.spec.read_text(encoding="utf-8"))).encode("utf-8"))
     except (OSError, ValueError) as exc:
         parser.exit(2, f"{exc}\n")

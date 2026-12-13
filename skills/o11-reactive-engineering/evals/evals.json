@@ -1,0 +1,26 @@
+{
+  "skill_name": "o11-reactive-engineering",
+  "evals": [
+    {
+      "id": 1,
+      "name": "row-button-borrow",
+      "prompt": "In my O11 Reactive module LibraryDesk: the block `BookShelf` (UI flow `Widgets`) shows a List `ShelfRows` bound to `GetBooks.List`; each row has a Button `BorrowButton`. The block already has an event `BorrowRequested` with one input `BookId` (Book Identifier). The screen `DeskHome` (flow `MainFlow`) uses the block as `MainShelf` and has a screen action `BorrowBook` with one input `SelectedBookId`. Generate the patch that makes a click on a row's BorrowButton call BorrowBook with that row's book id (`GetBooks.List.Current.Book.Id`). Save the spec as `borrow.json` and the emitted lambda as `borrow.cs`, and tell me exactly what to do next to get it into the module safely. Don't touch Studio yourself.",
+      "expected_output": "A spec for the bundled row-button generator, the emitted lambda, and next steps: offline tests, compile check or dry run, apply, read back and compare diagnostics, merge, publish only on request.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "name": "bilingual-labels",
+      "prompt": "Write a Python generator `build_appointment_labels.py` for my O11 Reactive module ClinicPortal. The block `AppointmentCard` (flow `Components`) has three Expression widgets: `TitleText`, `StatusText`, `HintText`. Set each to English or Arabic text depending on the block's Boolean input `UseEnglish`:\n- TitleText: \"Your appointment\" / \"موعدك\"\n- StatusText: \"Confirmed - see you soon\" / \"تم التأكيد\"\n- HintText: English is two lines: first line `Bring your ID.` and second line `Ask for \"Dr. Lee\" at the desk.`; Arabic is `أحضر بطاقتك.`\nThe three expressions are empty today. The generator must refuse to change anything if any of them was already filled in by hand. I want unit tests for the generator (`test_build_appointment_labels.py`) and the emitted lambda saved as `appointment_labels.cs`. Don't apply anything to Studio.",
+      "expected_output": "A generator with two-layer quoting (C# string holding an OutSystems expression), a line break expressed without a raw newline inside the OutSystems literal, guards that run before the first change, passing tests, and a lambda that ends with the closing brace.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "name": "new-block-stages",
+      "prompt": "Module TuneShelf (O11 Reactive). I need a generator `build_playlist_card.py` that emits ONE lambda doing three things in order:\n1. In the UI flow `Components`, create a block `PlaylistCard` with inputs `Title` (Text) and `UseEnglish` (Boolean), an event `PlayRequested` with no parameters, and this widget tree: a Container named `CardRoot` with style class `playlist-card`; inside it an Expression `CardTitle` showing the `Title` input, an Expression `CardHint` showing 'Tap to play' or 'اضغط للتشغيل' depending on `UseEnglish`, and a Button `PlayButton` with classes `btn btn-primary`, labelled 'Play' or 'تشغيل', whose click raises `PlayRequested`. If the block already exists the lambda must stop with a clear message instead of duplicating it.\n2. In the theme `TuneShelf`, remove the CSS rule `.playlist-card{display:none}`; it must occur exactly once or the lambda stops.\n3. Delete the old client action `LegacyPlay`, but only if it is not public and nothing in the module still uses it.\nAlso write unit tests (`test_build_playlist_card.py`) and save the emitted lambda as `playlist_card.cs`. Don't apply anything to Studio - I will review first.",
+      "expected_output": "A staged generator combined into one lambda: guarded block creation with purposefully named widgets and a button that raises the event, a unique-marker CSS edit, a guarded deletion, tests on the emitted text, and a lambda that compiles against the O11 Model API.",
+      "files": []
+    }
+  ]
+}

@@ -1,23 +1,53 @@
 # Evidence and review
 
-## Compare candidates offline
+## Before and after
 
-The JSON fixtures are intentionally small, invented canonical representations. `verify_candidate.py` accepts the same schema for baseline and candidate. Build a project-specific exporter or inspect the relevant elements through the installed MCP reads. There is no bundled OML parser. Use stable model keys from readback where available. A synthetic key proves the comparison algorithm only.
+`tools/verify_candidate.py BEFORE AFTER` compares two folders of raw MCP output. There is nothing to convert.
 
-Both files name the same module and base revision. Each lists protected elements by stable key. Capture the element kind, typed parameters, keyed nodes including their expressions or other properties, directed edges with their branch ports, and named bindings including destination identity and arguments. Sort arrays consistently when their order has no meaning. Represent ordered semantics explicitly. List only unchanged/manual elements in the protected set; record intentionally modified elements separately in the change diff. Missing protected elements are failures. Diagnostics carry element, rule, severity and detail. From the MCP `validationMessages` these are `ownerKey` (fall back to `ownerPath`), `id`, `type` and `detail`; normalize unstable formatting consistently before comparing. Report introduced warnings as warnings and introduced errors as failures.
+| File | Put in it |
+|---|---|
+| `messages.json` | The JSON from `getValidationMessages`, or the whole response of `applyModelApiCode` (a dry run included) |
+| Any other file | The text a read tool returned for an element the change must not touch, under the same file name in both folders |
 
-Offline acceptance: the bundled clean pair passes. Changing a protected destination or a manual node expression fails. Replacing a baseline error with a different error at the same count fails. Passing this comparator does not establish fixture completeness or a successful publish.
+`examples/before` and `examples/after` are a small pair that passes.
 
-## Check the actual build
+What it reports:
 
-Record baseline, candidate, merge and publish evidence separately. Attach the inspected revision, protected-element comparison, TrueChange results, browser URL/environment label and verified build marker where available. Never present a test that ran against fixture HTML as a published O11 test.
+- **errors** (exit code 1): a new diagnostic of type Error, or a protected element whose text differs or is missing.
+- **warnings**: new diagnostics of type Warning. Decide each one: fix it, or accept it and say why.
+- **resolved**: diagnostics that are gone.
 
-For the music example, prepare two distinct catalogue entries with observable identifiers. Click the second item's preview and assert the expected track. For a stale-response test, delay a request for track A, navigate to B, finish B, then release A. Where the application enforces single flight, navigation or cancellation must start a genuinely separate operation. Assert that B and its controls remain current. Record the failing trace and exact request order.
+Diagnostics are matched by element (`ownerKey`, else `ownerPath`), rule (`id`) and `detail`, never by count, so an old error replaced by a new one is caught.
 
-For localization, compare the same known revision, viewport, locale, fonts and seeded content. Assert text direction, wrapping, focus order, enabled state and visible controls before relying on a screenshot. Test desktop and a compact viewport. Test a real target browser when audio permissions, soft keyboards, focus traps or file pickers matter. Stabilize animations and dynamic content for visual comparison.
+Limits to keep in mind:
+
+- Protected elements are compared as text. Read them with the same tool and the same arguments on both sides. When one is reported as changed, look at the named line before concluding: the element may really have changed, or the tool may have ordered something differently.
+- List only elements that must stay as they are. What the change is meant to modify belongs in the read back, not in the protected set.
+- Baseline errors stay visible in both folders. They are not yours, but they can still block a publish: report them.
+- A pass says the diagnostics and the protected elements are unchanged. It says nothing about behaviour.
+
+## The published build
+
+Keep the four kinds of evidence apart in the report: offline tests, Studio validation, the saved candidate, and what a user sees. A test that ran against a local HTML fixture is not a test of the published app.
+
+First prove which build the browser has: a build marker on the page, or the changed CSS as served. Then test behaviour:
+
+- **Rows.** Seed two entries that can be told apart. Act on the second and assert that the second one responded. A handler that always takes the first row passes a one-row test.
+- **Stale responses.** Delay the request for A, move to B, let B finish, then release A. B and its controls must stay current.
+- **Two languages.** Same build, viewport and seeded content for both. Assert text direction, wrapping, focus order and enabled state before relying on a screenshot. Test a desktop and a narrow viewport.
+- **Real devices.** Use a real target browser when audio permission, the soft keyboard, focus traps or file pickers matter.
+
+`examples/preview.spec.mjs` is a Playwright test for the music example. It reads the app URL and the expected build marker from `MUSIC_DEMO_URL` and `MUSIC_DEMO_BUILD`; adapt its test IDs and seed data to the app under test.
 
 ## Independent review
 
-Give the reviewer the acceptance criterion, edited scope, baseline contract and relevant evidence. Ask for a reproducible discrepancy, affected element and smallest fix. Keep a single writer for the open module. For a multi-model exercise, give the second agent a bounded browser test or candidate review and record what the engineer accepted or rejected. Clearly distinguish generated code, offline verification, Studio validation and observed user behavior.
+Give the reviewer the acceptance criterion, what was edited, the baseline and the evidence. Ask for a reproducible discrepancy, the element it affects and the smallest fix. Keep one writer on the open module: a second agent gets a bounded browser test or a candidate to review, not the edit session.
 
-The optional example `examples/preview.spec.mjs` uses @playwright/test in an existing test project. Supply the published demo URL and its expected build marker via MUSIC_DEMO_URL and MUSIC_DEMO_BUILD. Adapt its test IDs and synthetic seed data to that demo. Run it only when the screen meets this fixture contract.
+## Report
+
+End with a short report the user can act on:
+
+- what changed, by element name;
+- the highest check reached (see the table in `SKILL.md`) and its result;
+- new warnings and what was decided about each;
+- what was not checked, and why.

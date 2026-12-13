@@ -1,29 +1,131 @@
-# Native design and changes
+# Native components
 
-## From a frame to a model
+How a design becomes OutSystems widgets, blocks, events and action flows, following the four house rules in `SKILL.md`. The complete worked example is `examples/build_track_card.py`: read it next to this guide.
 
-Record the frame or accepted design, viewport, user goal, interactions and empty/loading/failure states. Identify where data originates. A design may show a button without specifying which component owns its state. Decide this before generating code.
+Statements marked *(checked)* were run on Service Studio 11 in December 2026, in memory with a final throw. Re-check them on a different Studio version with a dry run.
 
-| Design decision | Model decision | Observable check |
+## 1. Map the design to native elements
+
+Start from the frame or mock-up: note each visible part, what the user can do with it, and its empty, loading and failure states. Then choose a native element for each part.
+
+| In the design | Native element | How |
 |---|---|---|
-| A control used by one screen | Native widget and screen action | Follow On Click to the expected action |
-| A reusable visual group | Block definition, typed inputs and per-use instance | Change one instance input and inspect that usage |
-| A child requests a parent-owned operation | Named event, typed arguments, instance handler | Trigger it from the second row or second instance |
-| A form has Save and Cancel | Keep transient values in the editing scope | Cancel leaves saved values intact; Save commits once |
-| Data depends on a filter | Identify a local derivation or a server-backed query | Change the filter and inspect the exact records |
+| Box, section, row, column | `IContainer` | Classes with `SetStyle(os_text("card card-wide"))` |
+| Text that changes or is translated | `IExpression` | `SetValue(...)`; two languages with `choose()` |
+| Fixed text | `ITextWidget` | `.Text = "..."` |
+| Button | `IButton` | `OnClick.Destination` = a screen action or a block event |
+| Link, navigation | `ILink` | `OnClick.Destination` = a screen |
+| Repeating rows | `IList` | `SetSource("GetTracks.List")`, row widgets inside |
+| Show or hide by condition | `IIfWidget` | `SetCondition(...)`, then `TrueBranch` / `FalseBranch` |
+| Form fields | `IForm` and `ILabel` around `IInput`, `ITextArea`, `IDropdown`, `ICheckbox`, `ISwitch`, `IRadioGroup` | `SetVariable(...)` on each input; `SetList(...)` on a dropdown |
+| Icon, picture | `IIcon`, `IImage` | |
+| Overlay | `IPopup`, `IPopover` | |
+| Table | `ITableRecords` | |
+| File picker | `IUpload` | |
+| A group used in more than one place | A block and `IMobileBlockInstanceWidget` | Section 2 |
+| Colours, spacing, typography | CSS classes in the theme | `replace_once("theme.StyleSheet", ...)` |
 
-Prefer meaningful element names. In generated UI, preserve existing names and keys used by tests, expressions or consumers. Review list bindings in the scope of the current row. On the instance, pass event arguments in the parent's handler scope. For an entity identifier, preserve its actual model type. Look at existing parameters rather than guessing Integer or Text.
+Container, Expression, Button, List and block instance were run on Studio *(checked)*; the other rows come from the API reference, so let the compile check confirm their members before relying on them.
 
-## Native logic and integration
+The widget types live in `ServiceStudio.Plugin.NRWidgets`, except `ITextWidget`, `IIfWidget` and `IMobileBlockInstanceWidget`, which are in `OutSystems.Model.UI.Mobile.Widgets`. Write them fully qualified: a bare `IExpression` binds to a different type with the same name and takes the runner down without a compile error.
 
-Represent an action as nodes plus edges. A node drawn below another still needs a valid execution connection. Inspect both branches of a condition and the action's output and exception paths. When generating a call, distinguish invoking a client action from invoking a server action. Read mandatory parameters, their types and corresponding bindings. Keep presentation-only JS small and document lifecycle cleanup for native browser resources.
+When a part has no native element (drawing on a canvas, the microphone, a third-party widget), do not reach for a JavaScript node or Advanced HTML. Tell the user which part it is and what the options are. Custom code enters a generator only after they say yes, and then the generator's tests call `lint(code, allow_custom_code=True)` so the exception is visible.
 
-## Regeneration and refactoring
+## 2. Build once, reuse
 
-Classify the target as hand-maintained, wholly generated, or a generated part inside a hand-maintained owner. Change the smallest owned part. Resolve an existing event or parameter before creating one; preserve public identities, inputs, consumers and type compatibility. A second application on the same candidate should preserve element identities and observable behavior.
+Find out what exists before designing anything new. With an edit session open (see [Studio lifecycle](studio.md)), apply `tools/list_blocks.cs`: it throws a message listing every block in the module as `Flow/Block(inputs) raises events`, and every block in the references as `Module/Flow/Block` (OutSystems UI patterns are there). Nothing is saved.
 
-For an adapter removal, inspect nodes, callers, arguments, conditions, lifecycle bindings, side effects and exception behavior. Rewire only a proven forwarding-only case. Retain behavior-bearing adapters or migrate their behavior explicitly and test it. Inspect referenced modules before retiring a public element. Separate unrelated cleanup from feature delivery.
+Then decide, top to bottom:
 
-## Worked example
+1. A block in the module already does this → place an instance of it.
+2. A referenced block does this → place an instance of it.
+3. The group appears more than once, or has its own state or event → build one new block.
+4. Otherwise → plain widgets inside the screen or block that owns them.
 
-In the fictional MusicCatalogue module, a block on the catalogue screen contains PlayPreview. Its existing PreviewRequested event carries the current track key. The parent already has StartPreview. The sample helper binds those two relationships. It resolves the flow, block, button, screen, instance and action by name in scope. It refuses a conflicting destination and leaves every action body intact. The row expression supplies the event input. The event input feeds the screen action input. Compare the existing argument mappings before generating because this helper owns those two bindings. Use another recipe for multi-argument events.
+| Situation | Model | Check |
+|---|---|---|
+| A control used by one screen | Widget plus screen action | On Click leads to that action |
+| A reusable visual group | Block with typed inputs, one instance per use | Change one instance's input; only that one changes |
+| A child asks its parent to act | Block event with typed inputs; the parent binds a handler | Trigger it from the second row or second instance |
+| A form with Save and Cancel | Keep edits in local variables until Save | Cancel leaves saved values alone |
+
+In the generator, one stage builds the block and another places it; a data table decides how many instances there are. `build_track_card.py` builds `TrackCard` once and places it per entry in `CARDS`, and its test asserts exactly one `CreateBlock`.
+
+Decide who owns each piece of state before generating. The block owns what only it shows (`IsPlaying`); the parent owns what several parts share, and receives requests through events.
+
+## 3. Names
+
+| Kind | Pattern | Good | Bad |
+|---|---|---|---|
+| Widget | role, then kind | `PlayButton`, `TrackTitle`, `CardFrame` | `Button1`, `Container`, `Expression2` |
+| Block | the thing it shows | `TrackCard` | `Block1`, `NewBlock` |
+| Action | verb first | `TogglePlay`, `StartPreview` | `Action1`, `OnClick` |
+| Event | what happened or is requested | `PlayRequested` | `Event1` |
+| Boolean | `Is`/`Has` | `IsPlaying` | `Flag`, `Temp` |
+| If node Label | the question | `WasPlaying` | (empty) |
+| Assign node Label | the effect | `StopPlaying` | (empty) |
+
+- Pass the name when creating: `CreateWidget<...IButton>("PlayButton")`. An unnamed widget shows up in Studio as `Button`, `Button2`, …
+- `CreateNode<T>("Name")` names call and trigger nodes. For If and Assign nodes the argument is ignored *(checked)*: set `.Label`.
+- Names are identities. Tests, expressions and other modules refer to them, so a second run of the generator must produce the same names. Never build a name from a counter or a position.
+- Creating something whose name is taken does not fail: the API silently returns `TrackCard2` *(checked)*. Look for the name first and throw.
+
+## 4. Widget trees
+
+- Reactive UI flows are `eSpace.MobileFlows`; blocks are `IMobileBlock` and screens `IMobileScreen` inside `flow.Nodes`.
+- `CreateWidget<T>("Name")` works on a block, a screen, a container, a list, a button and an If branch.
+- New elements are not always empty *(checked)*: a new screen has one default widget and a new button has one default child. Delete the button's child before giving it a label expression, or you ship both. A new block is empty.
+- A List inserts its own row level; widgets you create in the list land in each row.
+- Style classes are an expression, so they need both quoting layers: `SetStyle(os_text("btn btn-primary"))`.
+- A wrong expression does not throw. `SetValue("NoSuchName")` succeeds and stores an invalid expression *(checked)*. Put `require_resolved(...)` after each `SetValue`, and read the dry run's diagnostics.
+- To find widgets, call `GetAllDescendantsOfType<T>()` on the block, screen, list or module *(checked)*. Do not walk `.Widgets` recursively: reading it on a leaf widget takes the runner down.
+- Row expressions are written in the row's scope, for example `GetTracks.List.Current.Track.Id`.
+
+### Placing a block and wiring its events
+
+```csharp
+var use = host.CreateWidget<OutSystems.Model.UI.Mobile.Widgets.IMobileBlockInstanceWidget>("FeaturedCard");
+use.SourceBlock = card;
+use.SetArgumentValue(card.InputParameters.Single(input => input.Name == "Title"), "\"Copper Moon\"");
+use.EventHandlers.Single(link => link.Event == playRequested).Handler = handler;
+```
+
+- An instance already has one `EventHandlers` entry for each event of its block, with no handler *(checked)*. Find it and set `Handler`; there is nothing to create.
+- If the event has inputs, pass them to the handler with `SetArgumentValue(handlerInput, "EventInputName")`: on the instance, the expression is written in the handler's scope, so it is the event input's name.
+- A button raises a block event directly: `button.OnClick.Destination = blockEvent`, then `button.OnClick.SetArgumentValue(eventInput, rowExpression)` *(checked)*. Do not add an action whose only job is to trigger the event. Use an action when there is logic, as `TogglePlay` has.
+- Keep the real type of identifiers. Read `.DataType` from the existing parameter instead of assuming Integer or Text; compare types with `.Equals`.
+
+`tools/wire_button.py` covers the most common wiring (a button in a list row, an event with one input, a handler with one input) from a JSON spec, with all of these checks.
+
+## 5. Action flows as a tree
+
+Every node created through the API starts at the same point on the canvas *(checked: eight new nodes, one position)*. An action is only readable after it is arranged.
+
+```csharp
+var toggle = card.CreateScreenAction("TogglePlay");
+var begin = toggle.CreateNode<OutSystems.Model.Logic.Nodes.IStartNode>();
+var wasPlaying = toggle.CreateNode<OutSystems.Model.Logic.Nodes.IIfNode>();
+wasPlaying.Label = "WasPlaying";
+wasPlaying.SetCondition("IsPlaying");
+...
+begin.Target = wasPlaying;
+wasPlaying.TrueTarget = stop;
+wasPlaying.FalseTarget = play;
+// then, from Python: {layout("toggle")}
+```
+
+- A new action has no nodes: create its Start and End.
+- Create and name the nodes, connect them (`Target`, `TrueTarget`, `FalseTarget`), then emit `layout("toggle")` in the same stage. It keeps Start where it is and runs the main path straight down. An If's False branch and each Switch condition get a column to the right of everything the earlier branches used, so no two branches share a column. A For Each body sits beside its node and the flow continues below it. A node where branches meet goes below the deepest branch, and exception handlers get their own columns on the right. *(checked on one flow with a For Each, a Switch, nested Ifs and a handler: 16 nodes, 16 positions.)* It changes positions only.
+- Connect with the `Target` properties and let `layout()` place everything. Mixing manual connections with the `Below`/`ToTheRightOf` helpers has crashed the runner.
+- Give every If both branches and make every path reach an End. The dry run reports a missing connector as an error on that node.
+- `lint()` reports an action that gets nodes without a `layout()`, and an If or Assign without a Label. Two unlabelled Ifs both show as `If` in Studio and in diagnostics.
+- `layout()` moves every node it can reach. Before adding nodes to an action that someone arranged by hand, ask the user whether the whole flow may be laid out again.
+
+## 6. Changing what already exists
+
+Classify the target first: maintained by hand, wholly generated, or a generated part inside something maintained by hand. Change the smallest part the generator owns.
+
+- Resolve an existing event, parameter or widget before creating one. Keep keys, names, public inputs and types.
+- Bind to an action someone wrote by hand; never rebuild it.
+- Removing a forwarding action is safe only when it does nothing but forward: inspect its nodes, callers, arguments and exception path first. Keep, or migrate with tests, anything that carries behaviour.
+- A second run on the same module must leave identities and behaviour as they were: either it changes nothing, or it refuses.

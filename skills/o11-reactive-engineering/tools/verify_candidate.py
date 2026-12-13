@@ -1,81 +1,86 @@
-"""Compare normalized, selected model evidence. Input schema is illustrated in examples/."""
+"""Compare what Studio reported before a change with what it reports after it.
+
+    python3 verify_candidate.py BEFORE AFTER
+
+BEFORE and AFTER are folders you fill from the Service Studio MCP:
+
+  messages.json    the JSON returned by getValidationMessages, or the whole response of
+                   applyModelApiCode (a dry run included): anything with "validationMessages"
+  any other file   the text a read tool (getScreen, getClientAction, ...) returned for an
+                   element the change must not touch, saved under the same name in both folders
+
+A new error fails. A new warning is listed. A protected file that differs or is missing fails.
+Diagnostics are matched by element, rule and detail, never by count, so an old error that
+was swapped for a new one is still caught. Python 3.9+, standard library.
+"""
 import argparse
 from collections import Counter
 import json
 from pathlib import Path
 import sys
 
-
-def read_json(path):
-    def unique(pairs):
-        result = {}
-        for key, value in pairs:
-            if key in result:
-                raise ValueError(f"duplicate field {key}")
-            result[key] = value
-        return result
-    return json.loads(Path(path).read_text(encoding="utf-8"), object_pairs_hook=unique)
+MESSAGES = "messages.json"
 
 
-def validate(snapshot):
-    if not isinstance(snapshot, dict):
-        raise ValueError("expected a snapshot object")
-    for name in ("module", "base_revision"):
-        if not isinstance(snapshot.get(name), str) or not snapshot[name].strip():
-            raise ValueError(f"missing {name}")
-    protected = snapshot.get("protected")
-    if not isinstance(protected, dict):
-        raise ValueError("protected must be a map of stable element IDs")
-    for key, item in protected.items():
-        if not key or not isinstance(item, dict) or not isinstance(item.get("kind"), str):
-            raise ValueError(f"invalid protected element {key}")
-        for field, cls in (("parameters", dict), ("nodes", dict), ("edges", list), ("bindings", dict)):
-            if not isinstance(item.get(field), cls):
-                raise ValueError(f"invalid {key}.{field}")
-    if not isinstance(snapshot.get("diagnostics"), list):
-        raise ValueError("diagnostics must be an array")
-    for d in snapshot["diagnostics"]:
-        if not isinstance(d, dict) or not all(isinstance(d.get(k), str) and d[k] for k in ("element", "rule", "severity", "detail")):
-            raise ValueError("a diagnostic needs element, rule, severity and detail")
-        if d["severity"].lower() not in {"error", "warning", "info"}:
-            raise ValueError(f"unknown diagnostic severity: {d['severity']}")
+def diagnostics(folder):
+    """Counter of (severity, element, rule, detail), plus a readable location for each."""
+    data = json.loads((Path(folder) / MESSAGES).read_text(encoding="utf-8"))
+    messages = data.get("validationMessages") if isinstance(data, dict) else None
+    if not isinstance(messages, list):
+        raise ValueError(f"{folder}/{MESSAGES} has no validationMessages list")
+    found, where = Counter(), {}
+    for message in messages:
+        element = message.get("ownerKey") or message.get("ownerPath")
+        severity = str(message.get("type", "")).lower()
+        if not element or not message.get("id") or severity not in {"error", "warning", "info"}:
+            raise ValueError(f"{folder}/{MESSAGES}: a message needs ownerKey or ownerPath, id and type")
+        identity = (severity, element, message["id"], message.get("detail") or message.get("message") or "")
+        found[identity] += 1
+        where[identity] = message.get("ownerPath") or element
+    return found, where
+
+
+def _lines(path):
+    lines = [line.rstrip() for line in path.read_text(encoding="utf-8").splitlines()]
+    while lines and not lines[-1]:
+        lines.pop()
+    return lines
 
 
 def compare(before, after):
-    for item in (before, after):
-        validate(item)
+    """(errors, warnings, resolved) as lists of sentences."""
+    before, after = Path(before), Path(after)
+    old, _ = diagnostics(before)
+    new, where = diagnostics(after)
     errors, warnings = [], []
-    for field in ("module", "base_revision"):
-        if before[field] != after[field]:
-            errors.append(f"different {field}")
-    for key, previous in before["protected"].items():
-        current = after["protected"].get(key)
-        if current is None:
-            errors.append(f"missing protected element {key}")
+    for identity, count in sorted((new - old).items()):
+        severity, _, rule, detail = identity
+        line = f"new {severity} at {where[identity]} [{rule}]" + (f" x{count}" if count > 1 else "") + f": {detail}"
+        (errors if severity == "error" else warnings if severity == "warning" else []).append(line)
+    resolved = [f"{severity} gone [{rule}]: {detail}" for (severity, _, rule, detail) in sorted((old - new))]
+    for path in sorted(before.iterdir()):
+        if path.name == MESSAGES or path.name.startswith(".") or not path.is_file():
             continue
-        for field in sorted(set(previous) | set(current)):
-            if field not in previous or field not in current or previous[field] != current[field]:
-                errors.append(f"changed protected element {key}.{field}")
-    def diagnostics(snapshot):
-        return Counter((d["severity"].lower(), d["element"], d["rule"], d["detail"])
-                       for d in snapshot["diagnostics"])
-    for (severity, element, rule, detail), count in (diagnostics(after) - diagnostics(before)).items():
-        message = f"{severity} {element} {rule} x{count}: {detail}"
-        if severity == "error":
-            errors.append(message)
-        elif severity == "warning":
-            warnings.append(message)
-    return errors, warnings
+        twin = after / path.name
+        if not twin.is_file():
+            errors.append(f"protected element missing after the change: {path.name}")
+            continue
+        was, now = _lines(path), _lines(twin)
+        if was != now:
+            at = next((i for i, (a, b) in enumerate(zip(was, now)) if a != b), min(len(was), len(now)))
+            errors.append(f"protected element changed: {path.name}, first difference at line {at + 1}")
+    return errors, warnings, resolved
 
 
 if __name__ == "__main__":
-    cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("baseline")
-    cli.add_argument("candidate")
+    cli = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    cli.add_argument("before")
+    cli.add_argument("after")
     args = cli.parse_args()
     try:
-        errors, warnings = compare(read_json(args.baseline), read_json(args.candidate))
+        errors, warnings, resolved = compare(args.before, args.after)
     except (OSError, ValueError) as exc:
         cli.exit(2, f"Invalid input: {exc}\n")
-    print(json.dumps({"passed": not errors, "errors": errors, "warnings": warnings}, indent=2))
+    print(json.dumps({"passed": not errors, "errors": errors, "warnings": warnings, "resolved": resolved},
+                     indent=2, ensure_ascii=False))
     sys.exit(1 if errors else 0)

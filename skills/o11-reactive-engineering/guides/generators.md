@@ -1,109 +1,152 @@
-# Writing Python generators
+# Writing generators
 
-A generator is a Python file that prints one C# lambda, `eSpace => { ... }`, for `applyModelApiCode`. Python owns the inputs, the quoting and the tests; the lambda owns the lookups, guards and edits. The generator never calls the MCP, saves, merges or publishes. Its output is reviewed text.
+A generator is a Python file that prints one C# lambda, `eSpace => { ... }`, for `applyModelApiCode`. Python owns the inputs, the quoting and the tests; the lambda owns the lookups, the guards and the edits. The generator never calls the MCP, saves, merges or publishes: its output is text that gets read and checked first.
 
-Write a generator when the edit repeats, carries many literal values (labels, CSS, scripts, JSON-shaped data), must be re-applied after a reset, or needs offline tests. For a one-off change to two properties, write the lambda by hand.
+Write a generator when the edit repeats, carries many literal values (labels, CSS, data), must be applied again after a reset, or needs offline tests. For a one-off change to two properties, write the lambda by hand.
+
+Statements marked *(checked)* were run on Service Studio 11 in December 2026, in memory with a final throw.
 
 ## File shape
 
 ```python
-"""Targeted patch: show an Explicit badge on MusicCatalogue track rows."""
+"""Targeted patch: give the MusicCatalogue track row its labels, in English and Arabic.
+
+Repeat runs refuse: a label that already has a value stops the patch.
+"""
 import sys
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parent / "tools"))  # adjust to where lambda_kit lives
-from lambda_kit import combine, cs, os_literal, replace_once
+sys.path.insert(0, str(Path(__file__).resolve().parent / "tools"))  # the folder that holds lambda_kit.py
+from lambda_kit import choose, combine, cs, find, lint, replace_once, require_resolved, require_unset
 
-LABELS = {"explicit": ("Explicit", "صريح")}  # keep text in a table or data file, not inline
+UI = "ServiceStudio.Plugin.NRWidgets."
+BLOCK = "OutSystems.Model.UI.Mobile.IMobileBlock"
+LABELS = {  # widget name -> (English, Arabic). Text lives in data, never inside the C#.
+    "ExplicitBadge": ("Explicit", "صريح"),
+    "PreviewLabel": ("Preview", "استماع"),
+}
 OLD_RULE = ".track-badge{display:none}"
 
 
-def label(key):
-    """An OutSystems expression (code) that picks the label by language."""
-    en, ar = LABELS[key]
-    return f"If(IsEnglish, {os_literal(en)}, {os_literal(ar)})"
-
-
-def badge_stage():
-    return f"""eSpace => {{
-    var picker = eSpace.MobileFlows.Single(f => f.Name == {cs("Instruments")})
-        .Nodes.OfType<OutSystems.Model.UI.Mobile.IMobileBlock>().Single(b => b.Name == {cs("TrackPicker")});
-    var badge = picker.GetAllDescendantsOfType<ServiceStudio.Plugin.NRWidgets.IExpression>()
-        .Single(w => w.Name == {cs("ExplicitBadge")});
-    if (!string.IsNullOrEmpty(badge.Value?.Text)) throw new Exception("Already patched or edited by hand");
-    badge.SetValue({cs(label("explicit"))});
-}}"""
+def labels_stage():
+    guards, edits = [], []
+    for index, (widget, (english, arabic)) in enumerate(sorted(LABELS.items())):
+        var = f"label{index}"
+        guards += [find(var, f"picker.GetAllDescendantsOfType<{UI}IExpression>()", widget, "expression"),
+                   require_unset(f"{var}.Value", widget)]
+        edits += [f"{var}.SetValue({cs(choose('UseEnglish', english, arabic))});",
+                  require_resolved(f"{var}.Value", widget)]
+    return "eSpace => {\n" + "\n".join([
+        find("flow", "eSpace.MobileFlows", "Instruments", "UI flow"),
+        find("picker", f"flow.Nodes.OfType<{BLOCK}>()", "TrackPicker", "block"),
+        *guards,  # every lookup and guard first
+        *edits,   # then the edits
+    ]) + "\n}"
 
 
 def css_stage():
-    return ("eSpace => {\n    var theme = eSpace.MobileThemes.Single(t => t.Name == " + cs("MusicCatalogue") + ");\n"
-            + replace_once("theme.StyleSheet", OLD_RULE, "", "hidden track badge") + "\n}")
+    return "eSpace => {\n" + "\n".join([
+        find("theme", "eSpace.MobileThemes", "MusicCatalogue", "theme"),
+        replace_once("theme.StyleSheet", OLD_RULE, "", "hidden track badge"),
+    ]) + "\n}"
 
 
 def patch():
-    return combine(badge_stage(), css_stage())
+    return combine(labels_stage(), css_stage())
 
 
 if __name__ == "__main__":
-    sys.stdout.write(patch())  # not print: the code must end with "}" and nothing after it
+    code = patch()
+    problems = lint(code)
+    if problems:
+        sys.exit("\n".join(problems))  # a lambda that breaks the house rules never leaves the generator
+    sys.stdout.buffer.write(code.encode("utf-8"))
 ```
 
-One generator per feature, one `patch()` that returns the full lambda, written with `sys.stdout.write` in `__main__` (a trailing newline after the closing `}` is rejected by the host). Keep the lambda deterministic: no timestamps, random names or dict-order dependence. Two runs on the same inputs must print identical text.
+- One generator per feature. Stage functions each return a full lambda; `patch()` returns the one lambda to apply.
+- Write bytes, not `print`: the code must end with `}` and nothing after it, and Arabic must survive whatever encoding the console has.
+- Keep it deterministic: no timestamps, random names or reliance on set order. Two runs on the same inputs print identical text.
+- `UseEnglish` above stands for whatever your module uses to know the language.
+- To use `lambda_kit` from a project, copy `tools/lambda_kit.py` next to the generator, or put its folder on `sys.path` as above. It is one file with no dependencies.
+
+## Helpers in `lambda_kit`
+
+| Helper | Emits |
+|---|---|
+| `cs(value)` | C# string literal |
+| `os_literal(value)` | OutSystems Text literal: quotes doubled, line breaks as `NewLine()` |
+| `os_text(value)` | `cs(os_literal(value))`, for `SetValue`, `SetStyle`, `SetArgumentValue` |
+| `choose(flag, a, b)` | OutSystems `If(flag, "a", "b")`; wrap in `cs()` for `SetValue` |
+| `find(var, source, name, what)` | Declares `var` as the one element of `source` with that name; zero or several throw `Expected exactly one <what> named <name>, found N` |
+| `require_unset(expr, what)` | Throws when an expression already has a value |
+| `require_resolved(expr, what)` | Throws when an expression you just set did not parse or resolve |
+| `replace_once(target, old, new, what)` | Swaps a marker that occurs exactly once in a style sheet |
+| `remove_client_action(name)` | Deletes a client action only if it is unused, not public and not a function |
+| `layout(action)` | Arranges the action's nodes as a tree |
+| `combine(*lambdas)` | One lambda from several stages, each in its own scope |
+| `lint(code)` | House rules and host contract; `[]` means clean |
+| `compile_check(code)`, `dry_run(code)` | The two no-save variants (see [Studio lifecycle](studio.md)) |
 
 ## Two quoting layers
 
-Values cross two languages, and each has its own literal:
+Values cross two languages, each with its own literal.
 
 | Layer | Helper | `Copper "Live" Moon` becomes |
 |---|---|---|
 | C# string in the lambda | `cs()` | `"Copper \"Live\" Moon"` |
-| OutSystems expression Text (wrap in parentheses inside a larger expression when it has line breaks) | `os_literal()` | `"Copper ""Live"" Moon"`; a line break becomes `" + NewLine() + "` |
-| An OutSystems expression passed to `SetValue`/`SetArgumentValue` | `os_text()` = `cs(os_literal(...))` | `"\"Copper \"\"Live\"\" Moon\""` |
+| OutSystems Text value | `os_literal()` | `"Copper ""Live"" Moon"` |
+| Text value handed to `SetValue` and friends | `os_text()` | `"\"Copper \"\"Live\"\" Moon\""` |
 
-A model name compared in a lookup (`x.Name == ...`) needs only `cs()`. An expression such as `Tracks.Current.Key` goes through `cs()` as-is: it is code, not text. A Text value shown to the user is an expression containing a literal, so it needs both layers. Never build C# or expressions with f-string quotes around user data; validate identifiers with a regex (see `wire_button.py`) and quote everything else with the helpers.
+- A model name in a lookup (`x.Name == ...`) needs only `cs()`.
+- An expression such as `GetTracks.List.Current.Track.Id` is code: pass it through `cs()` as it is.
+- Text shown to the user is an expression that contains a literal, so it needs both layers: `os_text()`. So do style classes.
+- Never put quotes around data with an f-string. Quote with the helpers, and check identifiers with a regular expression as `wire_button.py` does.
 
-## Guards before the first mutation
+## Guards before the first edit
 
-Resolve every target first, by owner and name, with `.Single(...)`: zero or two matches must fail. Then check the old state, then edit. Tests assert that each guard appears before the first assignment.
+Resolve every target, check the old state, then edit. A guard that throws after an edit still saves nothing (the lambda is one unit), but putting guards first keeps the failure message about the real cause. Tests assert the order.
 
-- **Expected old value.** Before changing an expression, compare its current text with the value the generator was written against and throw with both values if they differ. A hand edit in Studio then stops the patch instead of being overwritten.
-- **Repeat runs.** Decide per generator: either reuse what exists (resolve the event or parameter, create only when missing, check its signature) or refuse with `throw new Exception("Already patched")` when a second run would duplicate work. State which in the docstring.
-- **Text inside Scripts and CSS.** Replace only a marker that occurs exactly once, with `replace_once(...)`. Emit just the changed chunk; never rewrite a whole Script or theme to change one rule. Prefer the theme for CSS, and after publishing check the CSS the browser is served: an edit to a non-empty block or screen stylesheet is not reliably published. If the vendor contract documents a diagnostic that always follows a theme stylesheet edit, record it as an expected difference instead of a new error.
-- **Ownership.** Edit only elements the generator owns. Preserve keys, names, public signatures and the nodes of hand-maintained actions. Bind to an existing manual action; do not rebuild it.
+- **Lookups.** Use `find()`: by owner and name, exactly one match. `Single()` works too but its message does not say which name was wrong.
+- **Old value.** Before changing something, compare it with the value the generator was written against (`require_unset`, or an equality check that throws with both values). A hand edit made in Studio then stops the patch instead of being overwritten.
+- **Repeat runs.** Decide per generator and say so in the docstring: reuse what exists (resolve, create only when missing, check its signature), or refuse (`throw new Exception("TrackCard already exists")`). Creating a name that exists does not fail on its own: the API returns `TrackCard2` *(checked)*.
+- **Expressions.** An unset expression is `null`; a set one has `.Text` *(checked)*. Setting a broken one does not throw: it is stored with `.Type == null` and only the validator reports it *(checked)*. Follow each `SetValue` with `require_resolved`.
+- **CSS.** Change only a marker that occurs exactly once, with `replace_once`. Put app-wide rules in the theme: the vendor reference records that edits to a block or screen style sheet that already has content are not reliably published.
+- **Ownership.** Edit only what the generator owns. Keep keys, names, public inputs and the nodes of actions someone wrote by hand.
 
-## Composing stages
+## Stages
 
-A larger feature is several stage functions, each returning a full lambda, joined with `combine()`. Each stage runs in its own scope, so they can reuse local names, and the result applies in one `applyModelApiCode` call. Combine only stages that already applied cleanly on their own: if Studio fails without a message, a combined lambda cannot be bisected. Order stages by dependency: data and structures, then the owning screen or block, then events, UI, lifecycle wiring, cleanup, and finally layout of edited flows. A stage reads what an earlier stage created by name; it does not receive C# objects from Python. The whole lambda is one unit: an exception anywhere, in any stage, saves nothing (`mutatedOmlPath` comes back empty), so a late guard still protects the module.
+A larger feature is several stage functions joined with `combine()`. Each stage runs in its own C# scope, so stages can reuse local names, and a later stage finds what an earlier one created by name. The result applies in one call, and an exception in any stage saves nothing.
 
-Keep a targeted patch per change and a full builder only for elements that are wholly generated. After a full builder ships, later changes go in targeted patches so manual work in the same module survives.
+Order stages by dependency: data and structures, the block or screen, its events, the widgets, the wiring on parents, then deletions. Lay an action out in the stage that creates its nodes.
 
-## Deleting safely
+Apply each new stage on its own with a dry run before combining: when the runner fails without a message, a combined lambda cannot be narrowed down.
 
-Deletion lives in its own stage and only removes elements that exist (`SingleOrDefault(...)?.Delete()` pattern). Before deleting an action, throw if it is public or still referenced. There is no find-usages call, so search the module: any call node whose `Action` is it, any widget or lifecycle event whose `Destination` is it, any event handler whose `Handler` is it. Retiring a whole demo or old feature is a separate, explicitly run generator, never part of the default `patch()`.
+Keep a full builder only for elements that are wholly generated (`examples/build_track_card.py`). Once it has shipped, later changes go in targeted patches, like the one above, so manual work in the module survives.
+
+## Deleting
+
+- `remove_client_action(name)` refuses when the action is missing, public, a function, or called from anywhere in the module. The call search covers nodes inside screen and block actions *(checked)*. A function is refused because expressions can call it and no search sees that.
+- For any other kind of element there is no usage search. Look for every reference yourself (call nodes by `Action`, widget events by `Destination`, event handlers by `Handler`) and throw if one remains.
+- Clearing the default child of a button you just created is construction, not deletion.
+- Retiring an old feature is its own generator that the user runs on purpose, never part of a default `patch()`.
 
 ## Testing the emitted text
 
-Tests import `patch()` and assert on the string. They run offline in milliseconds and catch most regressions before Studio sees the code:
+Tests import `patch()` and assert on the string. They run offline in milliseconds. `checks/test_engineering.py` shows the pattern on the worked example.
 
-- Determinism: two calls give identical output; the lambda envelope is intact.
-- Guards precede the first mutation (compare string indices).
-- Forbidden operations are absent: `eSpace.Save(`, `omlMerge`, `omlPublish`, and `.Delete(` outside the cleanup stage.
-- Values arrive with the right quoting, and hostile input (`"); throw`, newlines, Unicode line separators, Arabic text) is rejected or escaped.
-- The exact expressions the feature depends on are present, so a refactor cannot silently drop them.
+- `lint(patch()) == []`.
+- Two calls give identical output.
+- Each guard appears before the first edit (compare string positions).
+- A component is created once (`count('CreateBlock("TrackCard")') == 1`) and placed as many times as the data says.
+- Hostile values (quotes, line breaks, Arabic, `"); throw`) arrive quoted.
+- The exact expressions the feature depends on are present, so a refactor cannot drop them unnoticed.
 
-## Checking against Studio without changing anything
+## What the sandbox accepts
 
-Two cheap live checks before a real apply, both leaving the module untouched:
+- LINQ, `Dictionary`, `HashSet`, `Action<>` lambdas (recursive too), `is` patterns and `StringComparison.Ordinal` work with `imports: []` *(checked)*.
+- `Console`, reflection and any `System.`-qualified name are rejected. The check reads code, not strings: text that contains those words is fine.
+- Only `OutSystems.Model.*` namespaces may be imported. Write other types in full.
+- `DataType.Equals` compares types correctly for basic types, structures, lists and identifiers.
 
-- **Compile check.** Apply the lambda with names that do not exist in the open module. A compile error means a wrong member or type; a runtime exception from the first lookup ("Flow not found: …" or `Sequence contains no matching element`) means every line compiled.
-- **Dry run.** Append `throw new Exception("DRYRUN")` as the last statement. The edits run in memory, the response still lists TrueChange `validationMessages` for the edited model, and nothing is saved.
+These take the runner down without an error message (from the vendor reference): a `Func<>` that creates or returns model objects (use `Action<>`), a `(dynamic)` cast, a recursive walk over `.Widgets`, and a bare `IExpression` (write `ServiceStudio.Plugin.NRWidgets.IExpression`).
 
-Facts confirmed this way on Service Studio 11 in December 2026 (re-check on a new Studio version):
-
-- A block instance has exactly one `EventHandlers` entry per block event, created with a null `Handler` as soon as the event exists. Bind by lookup; there is nothing to create.
-- A button fires a block event by setting `OnClick.Destination` to the event. A Trigger node inside an action is the other route.
-- `GetAllDescendantsOfType<T>` works on Reactive blocks, screens and widgets, and model objects fetched in one lambda compare correctly with `==`.
-- `DataType.Equals` agrees with the type's text for basic types, structures, lists and entity identifiers.
-- The sandbox screens code, not string literals: JavaScript, CSS or labels that contain words such as `Console` or `System.` inside a C# string are accepted.
-- Unqualified `StringComparison.Ordinal` is accepted; any `System.`-qualified name is not.
-
-Passing tests prove the text, not the model. Apply to a candidate, read back the changed elements, and check diagnostics as described in [Studio lifecycle](studio.md).
+Passing tests prove the text, not the model. Continue with [Studio lifecycle](studio.md).

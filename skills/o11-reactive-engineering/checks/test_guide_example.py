@@ -21,7 +21,11 @@ class GuideExampleTests(unittest.TestCase):
         out = run.stdout.decode("utf-8")
         self.assertTrue(out.startswith("eSpace => {") and out.endswith("}"))
         self.assertEqual(out.count("{"), out.count("}"))
-        self.assertNotIn("eSpace.Save(", out)
+        sys.path.insert(0, str(ROOT / "tools"))
+        from lambda_kit import lint
+        self.assertEqual(lint(out), [])
+        self.assertLess(out.index("already has a value"), out.index(".SetValue("))  # guards first
+        self.assertIn("صريح", out)  # Arabic arrives intact through stdout
 
 
 if __name__ == "__main__":
