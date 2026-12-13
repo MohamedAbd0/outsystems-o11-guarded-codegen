@@ -2,7 +2,7 @@
 
 The calls, in order, for taking a generated lambda from text to a published module. Tool names are those of the Service Studio MCP for O11; check the tool list of your server, because the set differs between versions.
 
-The server changes between Service Studio releases, and the vendor numbers those changes as an MCP contract. The first line of the server's instructions names it (`Service Studio <version>, MCP contract <N>`); a server that says nothing is the oldest kind. Use the tool names your server lists, and where a tool's own description differs from this guide, follow the description. Two differences matter here (from the vendor reference, not run here):
+The server changes between Service Studio releases, and the vendor numbers those changes as an MCP contract. The server's instructions open with it (`Service Studio <version>, MCP contract <N>`); a server with no such line is the oldest kind. Use the tool names your server lists, and where a tool's own description differs from this guide, follow the description. Two differences matter here (from the vendor reference, not run here):
 
 - The open modules are listed by `listOpenModules` on current servers and by `listApps` on older ones.
 - When the rows carry a `tabId`, pass it as `eSpaceName`. A module name that is open in two tabs is refused with `MODULE_AMBIGUOUS`, and the message lists the tab ids to choose from.
@@ -29,9 +29,9 @@ The session and write tools (`startOmlEditSession`, `endOmlEditSession`, `applyM
 
 ## 2. Open an edit session
 
-If the server lists `startOmlEditSession`, call it once before the first `applyModelApiCode`: every apply needs an open session, including the ones that only throw. It refuses when a session is already open. The session belongs to the module in Studio, not to your conversation, so it may be another agent's or an earlier conversation's and may hold edits that were never merged: ask the user before ending it, and do not apply on top of it.
+If the server lists `startOmlEditSession`, call it once before the first `applyModelApiCode`: every apply needs an open session, including the ones that only throw. It refuses when a session is already open. The session belongs to the module in Studio, not to your conversation, so it may be another agent's or an earlier conversation's and may hold edits that were never merged: check with the user before you close it, and never apply into it.
 
-While a session is open, the read tools show its working copy: the module as it was when the session started, plus your applies. They do not show what the user changes in Studio meanwhile, and reading again does not refresh it (from the vendor reference, not run here). That is why the baseline in section 1 is taken before the session opens. If the user edits the module by hand during the work, end the session and start a new one.
+While a session is open, the read tools show its working copy: the module as it was when the session started, plus your applies. They do not show what the user changes in Studio meanwhile, and reading again does not refresh it (from the vendor reference, not run here). That is why the baseline in section 1 is taken before the session opens. If the user edits the module by hand during the work, close the session and open a fresh one.
 
 When the change builds UI, apply `tools/list_blocks.cs` now to see which blocks can be reused. It throws its report and saves nothing. Skip it for a change that only wires or relabels what exists.
 
@@ -87,11 +87,11 @@ A clean run can still be wrong: a lambda that touches nothing saves an unchanged
 ## 6. Merge, then publish if asked
 
 - `omlMerge` with `eSpaceName` and the newest `mutatedOmlPath`, once, when the user accepts the change. Never merge the same file twice. The vendor's skill merges as its default last step; this skill waits for the user, because a generated change is read before it lands.
-- `merged: true` does not mean the user kept everything: in Studio's compare window they can leave changes out. The working copy still holds those, so the next merge offers them again. If the user says they left something out, end the session and start a new one before continuing. To see what the live module holds, end the session first: reads inside it show the working copy (from the vendor reference, not run here).
+- `merged: true` does not mean the user kept everything: in Studio's compare window they can leave changes out. The working copy still holds those, so the next merge offers them again. When the user tells you they declined part of it, close the session and open a fresh one, so the next apply starts from what they kept. To see what the live module holds, end the session first: reads inside it show the working copy (from the vendor reference, not run here).
 - `merged: false` gives no reason in the response: Studio shows it in a dialog. Ask the user what it says. Do not retry the same file. Fix the cause with another apply and merge the new path, or end the session, start a new one and apply again without the cause (from the vendor reference, not run here).
 - After the merge, a flow that is open in Studio keeps its old drawing until the user leaves it and comes back. Say so.
 - `omlPublish` only when the user asks to publish. It publishes the live module, so merge first, and it needs a permission the user grants in Studio; `status: "blocked"` is a result to report, not to work around.
-- `omlReset` and `endOmlEditSession` throw unmerged edits away for good: if the user might want the work, merge first. A reset that answers `discardedChanges: false` did nothing, and the session is still open (from the vendor reference, not run here).
+- `omlReset` and `endOmlEditSession` throw unmerged edits away for good: if the user might want the work, merge first. A reset that answers `discardedChanges: false` had nothing to discard and leaves the session open (from the vendor reference, not run here).
 - `omlRefreshReferences` belongs outside an edit session: before `startOmlEditSession`, or after the merge and `endOmlEditSession`. Inside one it discards unmerged edits, or leaves you on a copy without the refreshed references (from the vendor reference, not run here).
 
 ## 7. After publishing
