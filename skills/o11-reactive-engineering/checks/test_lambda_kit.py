@@ -98,8 +98,7 @@ class GuardTests(unittest.TestCase):
         for guard in ("dOld.Count != 1", ".Public", ".Function", "dCalls > 0"):
             self.assertLess(code.index(guard), code.index(".Delete()"))
         self.assertEqual(code.count(".Delete()"), 1)
-        for search in ("IExecuteClientActionNode", "IBuiltinEvent", "IUILifeCycleEvent", "IEventHandler"):
-            self.assertIn(search, code)
+        self.assertIn("eSpace.GetAllDescendantsOfType<OutSystems.Model.Logic.Nodes.IExecuteClientActionNode>", code)
 
 
 class LayoutTests(unittest.TestCase):

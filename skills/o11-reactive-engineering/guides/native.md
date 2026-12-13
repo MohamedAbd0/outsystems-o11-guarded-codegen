@@ -92,7 +92,7 @@ use.EventHandlers.Single(link => link.Event == playRequested).Handler = handler;
 
 - An instance already has one `EventHandlers` entry for each event of its block, with no handler *(checked)*. Find it and set `Handler`; there is nothing to create.
 - If the event has inputs, pass them to the handler with `SetArgumentValue(handlerInput, "EventInputName")`: on the instance, the expression is written in the handler's scope, so it is the event input's name.
-- A button raises a block event directly: `button.OnClick.Destination = blockEvent`, then `button.OnClick.SetArgumentValue(eventInput, rowExpression)` *(checked)*. Do not add an action whose only job is to trigger the event. Use an action when there is logic, as `TogglePlay` has. A click cannot point at a module client action: the API refuses it *(checked)*, so call that action from a screen action.
+- A button raises a block event directly: `button.OnClick.Destination = blockEvent`, then `button.OnClick.SetArgumentValue(eventInput, rowExpression)` *(checked)*. Do not add an action whose only job is to trigger the event. Use an action when there is logic, as `TogglePlay` has. A click, a lifecycle event and a block event handler take a screen action of the same screen or block, never a module client action: the API refuses it *(checked)*. Call the module action from a screen action.
 - Keep the real type of identifiers. Read `.DataType` from the existing parameter instead of assuming Integer or Text; compare types with `.Equals`.
 
 `tools/wire_button.py` covers the most common wiring (a button in a list row, an event with one input, a handler with one input) from a JSON spec, with all of these checks.

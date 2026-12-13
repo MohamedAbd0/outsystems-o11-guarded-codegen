@@ -22,7 +22,7 @@ These four hold for everything a generator emits. They exist because generated m
 
 ## The loop
 
-1. **Look before writing.** Call `createSessionToken` once and `listApps` to confirm the module. Read the screen, block or action you will touch (`getScreen`, `getWebBlock`, `getClientAction`) and save `getValidationMessages` as the baseline. When the change builds UI, open an edit session and apply `tools/list_blocks.cs` to list the blocks you can reuse; it throws by design and saves nothing.
+1. **Look before writing.** Call `createSessionToken` once and `listApps` to confirm the module. Read the screen, block or action you will touch (`getScreen`, `getWebBlock`, `getClientAction`) and save `getValidationMessages` as the baseline. Then open an edit session with `startOmlEditSession`: every apply needs one, even a compile check. When the change builds UI, apply `tools/list_blocks.cs` to list the blocks you can reuse; it throws by design and saves nothing.
 2. **Write the generator.** Start from [Writing generators](guides/generators.md) and `tools/lambda_kit.py`. For anything that creates UI or action flows, read [Native components](guides/native.md) and copy the shape of `examples/build_track_card.py`. For the common case of a list-row button that must call an action on the parent screen, `tools/wire_button.py` already does it from a JSON spec.
 3. **Test offline.** Unit tests on the emitted text, and `lint()` must return nothing.
 4. **Check against Studio without changing it.** Compile check, then dry run, then compare the dry run's diagnostics with the baseline. [Studio lifecycle](guides/studio.md) has the exact calls.

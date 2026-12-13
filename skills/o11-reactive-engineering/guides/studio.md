@@ -30,7 +30,7 @@ When the change builds UI, apply `tools/list_blocks.cs` now to see which blocks 
 python3 tools/lambda_kit.py compile-check patch.cs > patch.compile.cs
 ```
 
-Apply `patch.compile.cs`. The lambda's own statements sit behind a condition that is never true, so they compile and do not run.
+Apply `patch.compile.cs`: its text is the `code` you send. The lambda's own statements sit behind a condition that is never true, so they compile and do not run. The wrapped files are working files for you, not something to hand to the user.
 
 | Response | Meaning |
 |---|---|

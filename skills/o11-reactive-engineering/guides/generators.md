@@ -124,7 +124,7 @@ Keep a full builder only for elements that are wholly generated (`examples/build
 
 ## Deleting
 
-- `remove_client_action(name)` refuses when the action is missing, public, a function, or still referenced anywhere in the module. The search covers call nodes inside screen and block actions *(checked)*. A widget event cannot point at a module client action at all: the API refuses the assignment *(checked)*. A function is refused because expressions can call it and no search sees that.
+- `remove_client_action(name)` refuses when the action is missing, public, a function, or still called anywhere in the module. The search covers call nodes inside screen and block actions *(checked)*. Call nodes are the only references to look for: the API refuses a module client action as a Button or Link click, a block's On Ready and a block event handler *(checked)*. A function is refused because expressions can call it and no search sees that.
 - For any other kind of element there is no usage search. Look for every reference yourself (call nodes by `Action`, widget events by `Destination`, event handlers by `Handler`) and throw if one remains.
 - Clearing the default child of a button you just created is construction, not deletion.
 - Delete only what the user asked to delete, in a stage of its own at the end. Never add a deletion to a patch on your own initiative; retiring a whole feature is a separate generator the user runs on purpose.
