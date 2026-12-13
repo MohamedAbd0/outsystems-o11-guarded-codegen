@@ -2,7 +2,7 @@
 
     PYTHONPATH=../../tools python3 build_favourites_header.py > favourites_header.cs
 
-Input for the lean-review test: it passes lint (not run on Studio) and builds more than the request needs.
+Repeat runs refuse ("FavouritesHeader already exists").
 """
 import sys
 

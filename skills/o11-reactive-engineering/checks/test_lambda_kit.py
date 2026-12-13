@@ -102,7 +102,7 @@ class AppendOnceTests(unittest.TestCase):
         self.assertEqual(lint(combine("eSpace => {\n" + once + "\n}", "eSpace => {\n" + other + "\n}")), [])
         problems = lint(combine("eSpace => {\n" + once + "\n}", "eSpace => {\n" + again + "\n}"))
         self.assertEqual(len(problems), 1)
-        self.assertIn("theme.StyleSheet is written more than once", problems[0])
+        self.assertIn("theme.StyleSheet is written more than once.", problems[0])
 
     def test_rejects_unsafe_target_and_empty_text(self):
         for target, text in (("theme.StyleSheet; eSpace.Delete()", ".a{}"), ("theme.StyleSheet", "  ")):

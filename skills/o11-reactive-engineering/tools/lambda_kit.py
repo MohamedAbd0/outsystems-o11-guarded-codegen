@@ -156,8 +156,8 @@ def append_once(target, text, what):
 
     Write a theme's style sheet once per lambda. Inside the lambda that changed it, a theme
     keeps returning its old text (run on Studio), so a second append_once or replace_once
-    on it would be built from text without the first. Join the rules into one `text`;
-    lint() reports a second write.
+    on it would be built from text without the first. Join the rules into one `text`.
+    lint() reports any style sheet written twice; it cannot tell a theme from a block.
     """
     if not isinstance(target, str) or not _LVALUE.fullmatch(target):
         raise ValueError("target must be a dotted C# lvalue such as theme.StyleSheet")
@@ -402,8 +402,8 @@ def lint(lambda_code, allow_custom_code=False, keep_layout=()):
                 problems.append(f"The lambda adds {what}. Use native widgets and actions; custom code needs the user's explicit approval.")
     for target in sorted(set(_SHEET_WRITE.findall(code))):
         if len(re.findall(rf"(?<![\w.]){re.escape(target)}\s*=(?!=)", code)) > 1:
-            problems.append(f"{target} is written more than once: a theme's style sheet does not read back inside "
-                            "the lambda, so a later write drops an earlier one. Join the rules and write once.")
+            problems.append(f"{target} is written more than once. A theme's style sheet does not read back inside "
+                            "the lambda, so a later write would drop an earlier one. Build the new text once and assign once.")
     for stage in _stages(code):
         for owner in sorted(set(_NODE_OWNER.findall(stage)) - set(_LAID_OUT.findall(stage)) - set(keep_layout)):
             problems.append(f"Action '{owner}' gets nodes but no layout({owner!r}): its flow would be left stacked.")
