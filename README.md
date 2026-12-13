@@ -4,6 +4,35 @@ An agent skill for Claude Code and Codex: write Python generators that emit C# M
 
 All examples use a fictional music catalogue. The skill contains no customer or project data.
 
+## What you get
+
+**The module stays safe**
+
+- Mistakes surface before anything is saved: offline tests and `lint`, then a compile check and a dry run on Studio.
+- Work someone did by hand is not overwritten. A guard compares the old value first and stops the patch when it differs.
+- A second run never quietly creates `PlayButton2`: it changes nothing, or it refuses.
+- Merge waits for the user to accept the change. Publish happens only when the user asks.
+
+**The result reads like a developer built it**
+
+- Native widgets, blocks and actions only. `lint` reports JavaScript, custom HTML and inline styles.
+- A component is built once as a block and placed wherever it is needed. One lambda lists the blocks the module already has.
+- Every element is named after its job, and every action flow is laid out as a tree with labelled If and Assign nodes.
+- Text in two languages is quoted correctly for both C# and OutSystems expressions.
+
+**Less to write and less to review**
+
+- A change is a small Python file kept in Git. Running it again prints the same lambda, so it can be re-applied after a reset.
+- Ready tools: a row button wired to a block event and a screen action, a before/after comparison of Studio's diagnostics, and helpers for quoting, guards, CSS edits and layout.
+- A review format that hunts only for what to delete.
+- Python standard library only, and the same folder works in Claude Code and Codex.
+
+**Reports you can trust**
+
+- The agent reports which check it reached and which it did not run. "Tests pass" is not presented as "it works in the module".
+
+This list says what the skill does. No test here compares it with working without it: see [Verification status](#verification-status).
+
 ## How one change goes
 
 Each check runs before the next step can change more. A check that fails sends the work back to the generator, and nothing below it runs.
