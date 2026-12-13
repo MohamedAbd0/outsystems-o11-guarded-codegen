@@ -6,7 +6,7 @@ All examples use a fictional music catalogue. The skill contains no customer or 
 
 ## How one change goes
 
-Each check runs before the next step can change more. A failure sends the work back to the generator, not into the module.
+Each check runs before the next step can change more. A check that fails sends the work back to the generator, and nothing below it runs.
 
 ```mermaid
 flowchart TD
@@ -26,10 +26,6 @@ flowchart TD
         publish["Publish and browser test<br/>only when the user asks"]
     end
     generator --> tests --> compile --> dryrun --> apply --> merge --> publish
-    tests -. fails .-> generator
-    compile -. fails .-> generator
-    dryrun -. fails .-> generator
-    apply -. fails .-> generator
 ```
 
 The diagram shows the order of the checks. It is not a measured result: see [Verification status](#verification-status) for what was run.
