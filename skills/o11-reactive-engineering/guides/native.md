@@ -25,6 +25,10 @@ Start from the frame or mock-up: note each visible part, what the user can do wi
 
 Container, Expression, Button, List and block instance were run on Studio *(checked)*; the other rows come from the API reference, so let the compile check confirm their members before relying on them.
 
+When a widget from this table will not create, fix the call against the vendor's reference. Do not quietly build something else in its place: if it cannot be fixed, stop and tell the user which widget failed and what you propose instead.
+
+Text in a second language has a native route besides `choose()`: the module's own translations (from the vendor reference, not run here). `eSpace.GetOrCreateLocale(culture)` creates the locale and `text.CreateOrUpdateTranslation(culture, "Value", "...")` writes the translation of an `ITextWidget`; the vendor's `examples/AddScreenTranslations.cs` shows a whole screen. No read tool shows translations, so read them back with a lambda that throws what `eSpace.GetAllDescendantsOfType<OutSystems.Model.ITranslation>()` returns. Use the mechanism the module already has: translations where it has locales, `choose()` where it switches on a flag of its own.
+
 The widget types live in `ServiceStudio.Plugin.NRWidgets`, except `ITextWidget`, `IIfWidget` and `IMobileBlockInstanceWidget`, which are in `OutSystems.Model.UI.Mobile.Widgets`. Write them fully qualified: a bare `IExpression` is a different type with the same name. The compile check usually catches it; the vendor reference records cases where it takes the runner down instead.
 
 When a part has no native element (drawing on a canvas, the microphone, a third-party widget), do not reach for a JavaScript node or Advanced HTML. Tell the user which part it is and what the options are. Custom code enters a generator only after they say yes, and then the generator's tests call `lint(code, allow_custom_code=True)` so the exception is visible.
@@ -39,6 +43,8 @@ Then decide, top to bottom:
 2. A referenced block does this → place an instance of it.
 3. The group appears more than once, or has its own state or event → build one new block.
 4. Otherwise → plain widgets inside the screen or block that owns them. A block for a group that appears once and has no state or event of its own is flexibility nobody asked for (house rule 5).
+
+A referenced block can be placed only when the module already references it: a lambda cannot add a dependency (from the vendor reference, not run here). Ask the user to add it in Manage Dependencies, then continue.
 
 | Situation | Model | Check |
 |---|---|---|
@@ -72,12 +78,13 @@ Decide who owns each piece of state before generating. The block owns what only 
 
 - Reactive UI flows are `eSpace.MobileFlows`; blocks are `IMobileBlock` and screens `IMobileScreen` inside `flow.Nodes`.
 - `CreateWidget<T>("Name")` works on a block, a screen, a container, a list, a button and an If branch.
-- New elements are not always empty *(checked)*: a new screen has one default widget and a new button has one default child. Delete the button's child before giving it a label expression, or you ship both. A new block is empty.
+- New elements are not always empty *(checked)*: a new screen has one default widget and a new button has one default child. Delete the button's child before giving it a label expression, or you ship both. A new block is empty. The vendor reference records the same default text child on a new Link and a new Label, and library blocks whose placeholders are not empty on a new instance: read an instance's `PlaceholdersContent` instead of assuming its names or that it is empty.
 - A List inserts its own row level; widgets you create in the list land in each row.
 - Style classes are an expression, so they need both quoting layers: `SetStyle(os_text("btn btn-primary"))`.
 - A wrong expression does not throw. `SetValue("NoSuchName")` succeeds and stores an invalid expression *(checked)*. Put `require_resolved(...)` after each `SetValue`, and read the dry run's diagnostics.
 - To find widgets, call `GetAllDescendantsOfType<T>()` on the block, screen, list or module *(checked)*. Do not walk `.Widgets` recursively: reading it on a leaf widget takes the runner down.
 - Row expressions are written in the row's scope, for example `GetTracks.List.Current.Track.Id`.
+- A new screen starts with the Registered role and every role of the module. To make it public, add `eSpace.AnonymousRole` to `screen.Roles`; do not set `AnonymousAccess`, which the merge drops. The validator's role warning is not proof either way: read the screen's roles on the live module after the merge (from the vendor reference, not run here).
 
 ### Placing a block and wiring its events
 
@@ -89,6 +96,7 @@ use.EventHandlers.Single(link => link.Event == playRequested).Handler = handler;
 ```
 
 - An instance already has one `EventHandlers` entry for each event of its block, with no handler *(checked)*. Find it and set `Handler`; there is nothing to create.
+- Arguments work the same way: setting `SourceBlock`, or the `Action` of a call node, creates one argument per input. Set their values with `SetArgumentValue`; never add a second (from the vendor reference).
 - If the event has inputs, pass them on from that same `EventHandlers` entry: `entry.SetArgumentValue(handlerInput, "EventInputName")`. The expression is written in the handler's scope, so it is the event input's name.
 - A button raises a block event directly: `button.OnClick.Destination = blockEvent`, then `button.OnClick.SetArgumentValue(eventInput, rowExpression)` *(checked)*. Do not add an action whose only job is to trigger the event. Use an action when there is logic, as `TogglePlay` has. When a click, a lifecycle event or a block event handler runs an action, it must be a screen action of the same screen or block: the API refuses a module client action there *(checked)*. Call the module action from a screen action.
 - Keep the real type of identifiers. Read `.DataType` from the existing parameter instead of assuming Integer or Text; compare types with `.Equals`.
@@ -125,5 +133,6 @@ Classify the target first: maintained by hand, wholly generated, or a generated 
 
 - Resolve an existing event, parameter or widget before creating one. Keep keys, names, public inputs and types.
 - Bind to an action someone wrote by hand; never rebuild it.
+- Move or edit a widget in place; do not delete and recreate it. A recreated widget silently loses its translations, and neither a read tool nor the validator shows that. `.Widgets` on a container, a link and a placeholder is an `OutSystems.Model.ISequence` with `MoveToStart`, `MoveToEnd`, `MoveBeforeSibling`, `MoveAfterSibling` and `SetOrderTo` (from the vendor reference, not run here).
 - Removing a forwarding action is safe only when it does nothing but forward: inspect its nodes, callers, arguments and exception path first. Keep, or migrate with tests, anything that carries behaviour.
 - A second run on the same module must leave identities and behaviour as they were: either it changes nothing, or it refuses.

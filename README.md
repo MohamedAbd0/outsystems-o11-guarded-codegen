@@ -69,4 +69,6 @@ cd skills/o11-reactive-engineering && python3 -m unittest discover -s checks -p 
 
 Rule 5 and the lean review are adapted, in this skill's own words, from the [Ponytail](https://github.com/DietrichGebert/ponytail) plugin by DietrichGebert (MIT).
 
+Statements marked "from the vendor reference" restate, in this skill's own words, the OutSystems skill [`servicestudio-mcp-oml`](https://github.com/OutSystems/outsystems11-mcp) (MIT) as of its 3 December 2026 version. They were not run for this skill.
+
 Works alongside the vendor Model API contract for the O11 MCP: [setup](https://success.outsystems.com/documentation/11/outsystems_mcp/get_started_with_outsystems_mcp/) · [contract](https://github.com/OutSystems/outsystems11-mcp).

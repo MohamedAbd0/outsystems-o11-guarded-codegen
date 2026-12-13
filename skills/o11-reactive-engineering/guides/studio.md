@@ -2,9 +2,16 @@
 
 The calls, in order, for taking a generated lambda from text to a published module. Tool names are those of the Service Studio MCP for O11; check the tool list of your server, because the set differs between versions.
 
+The server changes between Service Studio releases, and the vendor numbers those changes as an MCP contract. The first line of the server's instructions names it (`Service Studio <version>, MCP contract <N>`); a server that says nothing is the oldest kind. Use the tool names your server lists, and where a tool's own description differs from this guide, follow the description. Two differences matter here (from the vendor reference, not run here):
+
+- The open modules are listed by `listOpenModules` on current servers and by `listApps` on older ones.
+- When the rows carry a `tabId`, pass it as `eSpaceName`. A module name that is open in two tabs is refused with `MODULE_AMBIGUOUS`, and the message lists the tab ids to choose from.
+
+The *(checked)* statements in these guides were run on an older server: it lists `listApps`, has the edit-session tools and has no `getReferrers`.
+
 Sections 1 to 4 were run while this skill was written. Sections 5 to 7 follow the tool contract and the vendor reference: a real apply, merge and publish was not run again for it.
 
-Every tool except `listApps` takes its arguments inside `input`, next to `sessionToken`, and names the module with `eSpaceName`:
+Every tool except the one that lists the open modules takes its arguments inside `input`, next to `sessionToken`, and names the module with `eSpaceName`:
 
 ```json
 { "sessionToken": "<token>", "input": { "eSpaceName": "MusicCatalogue", "imports": [], "code": "eSpace => { ... }" } }
@@ -12,15 +19,19 @@ Every tool except `listApps` takes its arguments inside `input`, next to `sessio
 
 ## 1. Connect and look
 
-1. `createSessionToken`, once per session. The user approves it in Studio. Reuse the token on every call.
-2. `listApps` to confirm the module is open and get its exact name.
-3. Read what you will touch: `getScreen`, `getWebBlock`, `getClientAction` (pass `includeJson: "Never"`).
+1. `createSessionToken`, once per session. Tell the user first: the call waits until they approve a dialog in Studio, which can sit behind other windows. Reuse the token on every call, also after a reconnect.
+2. List the open modules (`listOpenModules`, or `listApps`) to confirm the module is open, get the value to pass as `eSpaceName`, and read its `moduleType`. This skill covers Reactive and Mobile modules; for Traditional Web use the vendor's skill.
+3. Read what you will touch: `getScreen`, `getWebBlock`, `getClientAction` (pass `includeJson: "Never"`). Send these reads one at a time: parallel reads right after a module is opened or a session ends can fail with a file-not-found error (from the vendor reference, not run here). Run a failed read again on its own.
 4. Baseline: call `getValidationMessages` with no filter and save the JSON as `before/messages.json`. Save the read output of each element the lambda looks up or sits next to but must not alter (the parent screen, a handler action, a sibling block) as `before/<Name>.txt`. `before/` and `after/` are folders you create in your own working directory; you write each response into them yourself.
 5. If the user has unsaved manual work in the module, agree how it enters the baseline before going on.
 
+The session and write tools (`startOmlEditSession`, `endOmlEditSession`, `applyModelApiCode`, `omlMerge`, `omlReset`, `omlRefreshReferences`, `omlPublish`) are a Beta feature of the vendor. The first time you use one in a conversation, tell the user so and give them the vendor's notice: https://www.outsystems.com/legal/beta-features-agreement. A session opened only for a compile check or a dry run counts.
+
 ## 2. Open an edit session
 
-If the server lists `startOmlEditSession`, call it once before the first `applyModelApiCode`: every apply needs an open session, including the ones that only throw. It refuses when a session is already open; in that case find out whose it is before continuing.
+If the server lists `startOmlEditSession`, call it once before the first `applyModelApiCode`: every apply needs an open session, including the ones that only throw. It refuses when a session is already open. The session belongs to the module in Studio, not to your conversation, so it may be another agent's or an earlier conversation's and may hold edits that were never merged: ask the user before ending it, and do not apply on top of it.
+
+While a session is open, the read tools show its working copy: the module as it was when the session started, plus your applies. They do not show what the user changes in Studio meanwhile, and reading again does not refresh it (from the vendor reference, not run here). That is why the baseline in section 1 is taken before the session opens. If the user edits the module by hand during the work, end the session and start a new one.
 
 When the change builds UI, apply `tools/list_blocks.cs` now to see which blocks can be reused. It throws its report and saves nothing. Skip it for a change that only wires or relabels what exists.
 
@@ -75,12 +86,13 @@ A clean run can still be wrong: a lambda that touches nothing saves an unchanged
 
 ## 6. Merge, then publish if asked
 
-- `omlMerge` with `eSpaceName` and the newest `mutatedOmlPath`, once, when the user accepts the change. Never merge the same file twice.
-- `merged: false` gives no reason in the response: Studio shows it in a dialog. Ask the user what it says. Do not retry the same file; reset, fix the cause, apply again.
+- `omlMerge` with `eSpaceName` and the newest `mutatedOmlPath`, once, when the user accepts the change. Never merge the same file twice. The vendor's skill merges as its default last step; this skill waits for the user, because a generated change is read before it lands.
+- `merged: true` does not mean the user kept everything: in Studio's compare window they can leave changes out. The working copy still holds those, so the next merge offers them again. If the user says they left something out, end the session and start a new one before continuing. To see what the live module holds, end the session first: reads inside it show the working copy (from the vendor reference, not run here).
+- `merged: false` gives no reason in the response: Studio shows it in a dialog. Ask the user what it says. Do not retry the same file. Fix the cause with another apply and merge the new path, or end the session, start a new one and apply again without the cause (from the vendor reference, not run here).
 - After the merge, a flow that is open in Studio keeps its old drawing until the user leaves it and comes back. Say so.
 - `omlPublish` only when the user asks to publish. It publishes the live module, so merge first, and it needs a permission the user grants in Studio; `status: "blocked"` is a result to report, not to work around.
-- `omlReset` drops an unmerged candidate.
-- `omlRefreshReferences` also drops the candidate from view. Refresh before starting, or after merging.
+- `omlReset` and `endOmlEditSession` throw unmerged edits away for good: if the user might want the work, merge first. A reset that answers `discardedChanges: false` did nothing, and the session is still open (from the vendor reference, not run here).
+- `omlRefreshReferences` belongs outside an edit session: before `startOmlEditSession`, or after the merge and `endOmlEditSession`. Inside one it discards unmerged edits, or leaves you on a copy without the refreshed references (from the vendor reference, not run here).
 
 ## 7. After publishing
 
@@ -93,6 +105,8 @@ Confirm the browser is on the new build before testing behaviour: assert on some
 | Tool error mentioning a type or member | Compile error | Check the member in the `servicestudio-mcp-oml` docs |
 | Tool error mentioning `Console`, `System` or an import | Sandbox | Remove it. .NET types need no namespace; OutSystems types are written in full |
 | Your own guard message | Wrong input or the module is not in the expected state | Fix the input, or stop and tell the user |
+| `No OML edit session is started` | No edit session is open on the module | `startOmlEditSession`, section 2 |
+| `Oml Tool cannot be used outside OutSystems Service Studio` | The Studio installation, not your code (from the vendor reference, not run here) | Report it; do not rewrite the lambda |
 | `Expected exactly one … found 0` | The name or owner is wrong | Read the element again; do not guess a second name |
 | Empty message, nothing saved | The runner crashed | Apply stages one at a time, then halve the failing stage. Usual causes are listed at the end of [Writing generators](generators.md) |
 | Clean, saved, but nothing changed | The lambda did not reach the model | Read back; check the lookups |
