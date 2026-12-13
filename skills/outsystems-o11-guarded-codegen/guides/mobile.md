@@ -1,14 +1,14 @@
 # Mobile modules
 
-Read this when the module's `moduleType` is `Mobile` or `MobileLibrary`. The rest of the skill is expected to apply as written: the vendor reference gives one Model API for Reactive and Mobile modules (`eSpace.MobileFlows`, `IMobileScreen`, `IMobileBlock`, the same widget types), so the generators, `lint`, the tools and the loop should not change. The first compile check on a Mobile module is what confirms that.
+Read this when the module's `moduleType` is `Mobile` or `MobileLibrary`. The generators, `lint`, the tools and the loop work as on Reactive, because Mobile and Reactive modules share one Model API (`eSpace.MobileFlows`, `IMobileScreen`, `IMobileBlock`, the same widget types). *(checked)* on a new Mobile module from the default template: a generator built with `lambda_kit` passed `lint`, the compile check and the dry run, with a screen, a List, an If widget, a button and a laid-out screen action, and `tools/list_blocks.cs` ran unchanged. `tools/wire_button.py` was not run on a Mobile module.
 
-**Nothing in this guide was run on a Mobile module.** It was written from three sources, and each statement says which:
+Each statement says where it comes from:
 
+- *(checked)*: run on Service Studio 11 in December 2026, in memory with a final throw, on that one template module. Nothing was merged or published, and nothing ran on a device.
 - *Code Quality*: a pattern from OutSystems' [patterns page](https://success.outsystems.com/documentation/11/monitoring_and_troubleshooting_apps/manage_technical_debt/code_analysis_patterns/), read word for word in December 2026.
 - *Docs extract*: OutSystems' mobile documentation, read only as a summary. Treat it as a pointer, and confirm it on the page before relying on it.
-- *Vendor reference*: the vendor's skill. Let the compile check confirm each member.
 
-Run the compile check and the dry run on the Mobile module before trusting any lambda there.
+Run the compile check and the dry run on the user's own Mobile module before trusting any lambda there.
 
 ## 1. What a generator does differently
 
@@ -16,12 +16,12 @@ Mobile apps keep data on the device and talk to the server through a sync. These
 
 | Pattern (Code Quality) | In a generator |
 |---|---|
-| Non-optimized local data fetch | Do not read local storage in On Initialize, On Ready or On Render. Read it through a screen aggregate, which fetches while the screen renders: `screen.CreateScreenAggregate(true, "GetTracks")`, where the first argument is `true` for local storage (vendor reference). A fetch that depends on another starts from On After Fetch |
+| Non-optimized local data fetch | Do not read local storage in On Initialize, On Ready or On Render. Read it through a screen aggregate, which fetches while the screen renders: `screen.CreateScreenAggregate(true, "GetLocalTracks")`, where `true` means local storage, then `aggregate.AsDatabaseAggregate.CreateSource(localEntity)` and `SetMaxRecords("50")` *(checked)*. The empty state is an `IIfWidget` on `GetLocalTracks.IsDataFetched and GetLocalTracks.List.Empty` *(checked: resolves)*. A fetch that depends on another starts from On After Fetch |
 | Server requests in client events | When the module already has a local entity for the data, the screen reads that entity. Server requests are for the sync and for transactions that need the server |
-| Incorrect offline sync method, No asynchronous offline sync | Start a sync with `TriggerOfflineDataSync`, which runs in the background; find it with `getActionNames` before using it. The page names an `OnSyncComplete` event for reacting to the end of a sync, but this guide did not establish where it lives in a module: read how the module already handles it first. Never emit a call node to `OfflineDataSync` itself (docs extract: called in a flow, it blocks the screen). A new sync step goes inside `OfflineDataSync`, which the module's developer owns: ask before editing it |
-| Complex splash screen | Add nothing to the splash screen: no block, no server call, no logic |
+| Incorrect offline sync method, No asynchronous offline sync | Start a sync with a call node to `TriggerOfflineDataSync`, which runs it in the background. The default template puts it in the module itself, with inputs `SyncUnit` and `DiscardPendingSyncUnits`; setting the call node's `Action` creates both arguments, and setting only `SyncUnit` adds no message *(checked)*. Never emit a call node to `OfflineDataSync` itself (docs extract: called in a flow, it blocks the screen). A new sync step goes inside `OfflineDataSync`, which the module's developer owns: ask before editing it. The end of a sync is the `OnSyncComplete` event (also `OnSyncStart` and `OnSyncError`, each with `SyncUnit`). In the template they belong to the module's `OfflineDataSyncEvents` block, and the `Layout` and `LayoutBlank` blocks raise them again *(checked)*, so a screen reacts through the event handler of its layout block instance (not run) |
+| Complex splash screen | Add nothing to the splash screen: no block, no server call, no logic. The template's splash screen already holds block instances and actions *(checked)*; leave them as they are |
 | Long server requests timeout | Leave the server request timeout at its default. The page reports one raised above 10 seconds |
-| Not addressing bad network and server connection | Logic that depends on the connection reads `GetNetworkStatus` rather than a yes-or-no flag. Find the action with `getActionNames` before using it |
+| Not addressing bad network and server connection | Logic that depends on the connection reads `GetNetworkStatus` rather than a yes-or-no flag. In the template it is a client action from OutSystems UI *(checked)*; confirm it with `getActionNames` on the user's module |
 | CSS in the screen's style sheet | Same rule as on Reactive, with a stronger reason: on Mobile it causes a flicker between screens. Rules go in the theme |
 | Large image, Large resource | Keep an image or resource the generator adds small. The page's thresholds are 150 KB and 500 KB, and 1024 px for an image |
 
@@ -36,16 +36,16 @@ These patterns are about how the app is divided, which a UI generator does not d
 - **Client and server-side Entities and logic aren't isolated**: client and server entities and logic in one module.
 - **Monolithic mobile UI module**: every screen's content in one module instead of blocks from other modules.
 
-Creating a local entity (`eSpace.CreateClientEntity`) and writing sync logic are data-model work. This skill does not cover them: use the vendor's skill, and agree the design with the user first.
+Creating a local entity (`eSpace.CreateClientEntity` compiles and runs *(checked)*) and writing sync logic are data-model work. This skill does not cover them: use the vendor's skill, and agree the design with the user first.
 
 ## 3. Plugins
 
-No OutSystems page about plugins was read for this guide, so it names no plugin action.
+No OutSystems page about plugins was read for this guide.
 
 - A plugin's client actions are native under rule 1: use a call node, never JavaScript.
-- List them with `getActionNames` (`objectType: "client"`); referenced actions are marked in the result (vendor reference).
+- List them with `getActionNames` (`objectType: "client"`); each entry carries `IsReferenced`, which is `true` for an action from another module *(checked)*.
 - A lambda cannot add a dependency. When the plugin is not referenced, ask the user to add it with Manage Dependencies.
-- If the plugin's list has an action that checks whether it is available, call it before the action that uses the device, and give the screen a native fallback.
+- If the plugin's list has an action that checks whether it is available, call it before the action that uses the device, and give the screen a native fallback. The template's single sign-on plugin, for example, lists `CheckSSOPlugin` *(checked)*.
 
 ## 4. What the checks do not cover
 

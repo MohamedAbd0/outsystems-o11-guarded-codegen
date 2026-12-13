@@ -79,7 +79,7 @@ Everything lives in `skills/outsystems-o11-guarded-codegen/`.
 | `guides/generators.md` | Writing a generator: quoting, guards, stages, deletion, tests |
 | `guides/native.md` | Design to native widgets, reusable blocks, names, action flows |
 | `guides/studio.md` | The MCP calls in order: compile check, dry run, apply, merge, publish, failures |
-| `guides/mobile.md` | Mobile modules: local storage, sync, plugins, what a browser test leaves out. Written from documentation |
+| `guides/mobile.md` | Mobile modules: local storage, sync, plugins, what a browser test leaves out |
 | `guides/evidence.md`, `guides/runtime.md` | Before/after comparison, browser tests, independent and lean review; runtime boundaries |
 | `tools/lambda_kit.py` | Quoting, lookups, guards, CSS edits, tree layout, stage composition, lint, compile-check and dry-run wrappers |
 | `tools/wire_button.py` | Generator: list-row button → block event → parent screen action |
@@ -119,7 +119,7 @@ cd skills/outsystems-o11-guarded-codegen && python3 -m unittest discover -s chec
 - `verify_candidate.py` was run on real MCP output: a baseline against a dry run (it listed the `InvalidIconLibrary` error the validator reports after any theme style-sheet write) and runs that did not finish (refused, exit code 2).
 - The lambdas that test agents wrote with the skill for the label, new-block and second-screen tasks compiled on Studio. The row-button task's lambda is `wire_button.py`'s own output.
 - Statements marked *(checked)* in the guides were observed that way. Rows marked as coming from the API reference were not run.
-- Nothing was run on a Mobile module. `guides/mobile.md` was written from OutSystems' Code Quality page and mobile documentation, and the tools are expected to work there because the vendor reference gives one Model API for both module types. The first compile check on a Mobile module would confirm it.
+- On a new Mobile module from the default template, in memory with a final throw: a generator built with `lambda_kit` (a local entity, a screen reading it through a local aggregate with a record limit, a List, an empty-state If, and a button whose screen action calls `TriggerOfflineDataSync`) passed `lint`, the compile check and the dry run with no new error, and `tools/list_blocks.cs` ran unchanged. Nothing was merged, published or run on a device; the rest of `guides/mobile.md` comes from OutSystems' Code Quality page and mobile documentation.
 - Not run: a real apply, merge and publish on a demo module; `append_once` refusing a second run after a merge; the Playwright example against a published screen.
 
 ## Related
