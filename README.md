@@ -131,3 +131,7 @@ Statements marked "from the vendor reference" restate, in this skill's own words
 Section 7 of `guides/native.md` names patterns from OutSystems' [Code Quality patterns page](https://success.outsystems.com/documentation/11/monitoring_and_troubleshooting_apps/manage_technical_debt/code_analysis_patterns/), read in December 2026. `lint` covers two of them; Code Quality itself was never run on a generated module. `guides/mobile.md` names the Mobile patterns from the same page, and points at OutSystems' pages on [mobile best practices](https://success.outsystems.com/documentation/best_practices/development/outsystems_mobile_best_practices/) and [offline sync](https://success.outsystems.com/documentation/11/building_apps/data_management/mobile_performance_strategies_and_offline_optimization/implementing_offline_sync/), which were read only as summaries. The notes on data-view states, accessibility and looking for OutSystems UI patterns first were prompted by two community skills, [arafet-zouari/Outsystems_Skills](https://github.com/arafet-zouari/Outsystems_Skills) and [byahkby/outsystems-mcp-development](https://github.com/byahkby/outsystems-mcp-development): ideas only, in this skill's own words.
 
 Works alongside the vendor Model API contract for the O11 MCP: [setup](https://success.outsystems.com/documentation/11/outsystems_mcp/get_started_with_outsystems_mcp/) · [contract](https://github.com/OutSystems/outsystems11-mcp).
+
+## License
+
+[MIT](LICENSE)
