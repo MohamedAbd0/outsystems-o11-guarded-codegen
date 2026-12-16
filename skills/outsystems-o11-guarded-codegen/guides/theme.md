@@ -30,7 +30,7 @@ An inline style is an ordinary targeted patch: a class on the widget and a rule 
 python3 "$SKILL/tools/audit_styles.py" styles/ --base base.css --exceptions exceptions.json
 ```
 
-Both options can be left out.
+Both options can be left out. The audit reads colours, and lengths in px, rem, em and pt in margin, padding, gap, radius, font and font-size. Other units and properties are not checked.
 
 `base.css` is the OutSystems UI style sheet the published app loads: open the app, find it in the browser's Network tab, save it. Without it the audit cannot tell a variable that is defined nowhere, and lists that check under `not_checked`. Exit code 0 means no findings and every check ran, 1 findings, 2 unusable input or a check that did not run. Report `not_checked` with the findings.
 
@@ -62,7 +62,7 @@ edit = replace_each("theme.StyleSheet", SWAPS, "blue variables", append=VARIABLE
 - When equal declarations mean different things, start each one at its selector, exactly as the sheet writes it.
 - A variable defined twice: the last definition applies. Swap the earlier one away, from its selector, such as `(":root{--ink: #111; --gap: 8px", ":root{--gap: 8px", 1)`.
 - Giving a value to a variable that had none changes what the user sees, so it is a change of its own.
-- Text in a comment that looks like a declaration is counted too. The lambda then refuses: use the longer form.
+- The lambda can count differently from the audit: a commented-out rule is counted, a declaration with a comment inside it or right after it is not, and a place you kept as an exception is. It then refuses. Start the old text at the selector, or change that place by itself.
 - Only the CSS after the Theme Editor's part is changed. A value in that part is changed by the user, in the Theme Editor. `whole_sheet=True` is for a theme without that part, a block or a screen.
 - Keep the value the same when you introduce a variable. A new value is a separate change the user can see.
 

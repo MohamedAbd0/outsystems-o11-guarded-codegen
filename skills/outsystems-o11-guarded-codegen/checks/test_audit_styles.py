@@ -118,6 +118,11 @@ class AuditTests(StylesFolder):
         self.assertEqual([(literal["value"], literal["variables"]) for literal in found["literals"]],
                          [("#123456", ["--brand", "--color-primary"]), ("8px", ["--token-space"])])
 
+    def test_colours_written_with_spaces_stay_apart(self):
+        found = self.audit(("theme.Music", ":root{--k: rgb(11 0 0)}.a{color: rgb(1 10 0)}.b{color: rgb( 11  0 0 )}"))
+        self.assertEqual([(literal["value"], literal["variables"]) for literal in found["literals"]],
+                         [("rgb(1 10 0)", []), ("rgb(11 0 0)", ["--k"])])
+
     def test_what_counts_as_a_literal(self):
         for declaration, values in (
                 ("border: 1px solid RGBA(0, 0, 0, .5)", ["rgba(0,0,0,.5)"]), ("background: White", ["white"]),
@@ -125,7 +130,8 @@ class AuditTests(StylesFolder):
                 ("font-size: 12pt", ["12pt"]), ("padding: calc(var(--token-space) + 2px)", ["2px"]), ("fill: #abcd", ["#aabbccdd"]),
                 ("--x: 8px", []), ("gap: 0", []), ("gap: 0px", []), ("width: 8px", []), ("color: transparent", []),
                 ("padding: var(--token-space, calc(4px + 4px))", []), ("background: url(a.svg#fff)", []), ("content: '#fff'", []),
-                ("color: rgba(var(--color-text), .5)", []), ("animation: red 2s", []), ("grid-area: gold", []),
+                ("color: rgba(var(--color-text), .5)", []), ("animation: red 2s", []), ("grid-area: gold", []), ("font: italic 14px/1.4 x", ["14px"]), ("grid-gap: 9px", ["9px"]),
+                ("border: 1px solid lightgray", ["lightgray"]), ("color: oklch(60% .1 200)", ["oklch(60% .1 200)"]), ("color: LAB( 50% 1  2 / .5 )", ["lab(50% 1 2/.5)"]),
                 ("background: var(--white)", []), ("background-image: image-set(red.png)", [])):
             with self.subTest(declaration=declaration):
                 found = self.audit(("theme.Music", ".a{" + declaration + "}"), base=self.BASE + ":root{--white: #fff}")

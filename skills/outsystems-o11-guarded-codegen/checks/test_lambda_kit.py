@@ -91,13 +91,38 @@ class ReplaceOnceTests(unittest.TestCase):
         self.assertIn("if (rAt < 0 || rText.IndexOf(rMarker, rAt + 1, StringComparison.Ordinal) >= 0)", code)
 
 
+def run_csharp(cases):
+    """What each (style sheet, C# statements) leaves in theme.StyleSheet, or REFUSED and the message."""
+    runs = "\n".join("{ var theme = new Theme { StyleSheet = " + cs(sheet) + " };\ntry {\n" + code
+                     + '\nConsole.Write(theme.StyleSheet); } catch (Exception e) { Console.Write("REFUSED " + e.Message); } Console.Write("\\u0001"); }'
+                     for sheet, code in cases)
+    with tempfile.TemporaryDirectory() as folder:
+        source, program = Path(folder, "run.cs"), Path(folder, "run.exe")
+        source.write_text("using System;\nclass Theme { public string StyleSheet; }\nclass Run { static void Main() {\n"
+                          "Console.OutputEncoding = new System.Text.UTF8Encoding(false);\n" + runs + "\n} }", encoding="utf-8")
+        subprocess.run(["csc", "-nologo", "-codepage:65001", f"-out:{program}", str(source)], check=True, capture_output=True)
+        return subprocess.run(["mono", str(program)], check=True, capture_output=True).stdout.decode("utf-8").split("\x01")[:-1]
+
+
 class AppendOnceTests(unittest.TestCase):
     def test_refuses_a_second_run_before_it_writes(self):
         code = append_once("theme.StyleSheet", ".track-card{padding:16px}", "track card rule")
         self.assertLess(code.index('throw new Exception("Already present: track card rule")'), code.index("theme.StyleSheet = "))
         self.assertIn('var aNew = ".track-card{padding:16px}";', code)
-        self.assertIn('aText.Replace("\\r", "").IndexOf(aNew.Replace("\\r", "").Substring(2), StringComparison.Ordinal) >= 0', code)
         self.assertEqual(lint("eSpace => {\n" + code + "\n}"), [])
+
+    @unittest.skipUnless(shutil.which("csc") and shutil.which("mono"), "needs csc and mono")
+    def test_refuses_only_text_that_is_there_or_lost_its_first_characters(self):
+        part, rule = ReplaceEachTests.PART, "a{color: red}\n.b{gap: 0}"
+        cases = [(sheet, rule, refused) for sheet, refused in (
+            (rule, True), (rule.replace("\n", "\r\n"), True), (part + "\n" + rule, True), (part + rule[1:], True), (part + "\n" + rule[2:], True),
+            (part + ".c{gap: 0}\n" + rule, True), (".nav li{color: red}\n.b{gap: 0}", False), (part + ".nav li{color: red}\n.b{gap: 0}", False),
+            ("", False), (part, False))]
+        results = run_csharp([(sheet, append_once("theme.StyleSheet", text, "x")) for sheet, text, _ in cases])
+        for (sheet, text, refused), result in zip(cases, results):
+            with self.subTest(sheet=sheet):
+                self.assertEqual(result.startswith("REFUSED Already present"), refused, result)
+                self.assertTrue(refused or result.endswith(text + "\n"))
 
     def test_lint_reports_a_style_sheet_written_twice(self):
         once = append_once("theme.StyleSheet", ".a{}", "a")
@@ -129,19 +154,25 @@ class ReplaceEachTests(unittest.TestCase):
         (SHEET, [("color: #fff", "color: var(--ink)", 2), ("background-color: #fff", "background-color: var(--paper)", 1)], {}),
         (SHEET, [(".عنوان{color: red", ".عنوان{color: var(--warn)", 1)], {}),
         (".a{color:red}", [("color:red", "color:var(--warn)", 1)], {"whole_sheet": True}),
+        (SHEET, INK, {"append": "h1{color: red}"}),  # the sheet ends with .e{color: red}
     )
     REFUSED = (
         (SHEET, [("color: #fff", "color: var(--ink)", 3)], {}),
         (SHEET, [("gap: 2px", "gap: var(--gap)", 1)], {}),
         (".a{color: #fff} .b{color: #fff}", INK, {}),
         (SHEET + "\n" + ROOT, INK, {"append": ROOT}),
-        (SHEET + "\n" + ROOT[2:], INK, {"append": ROOT}),
+        (PART + ROOT[2:] + SHEET[len(PART + PART):], INK, {"append": ROOT}),
     )
 
     def test_changes_whole_declarations_after_the_generated_part(self):
         own = self.SHEET[2 * len(self.PART):]
         self.assertEqual(replaced(self.SHEET, self.INK), self.PART * 2 + own.replace(
             ".a{color: #fff", ".a{color: var(--ink)").replace("  color: #fff;\n}", "  color: var(--ink);\n}"))
+
+    def test_accepts_what_it_can_do_exactly(self):
+        for sheet, swaps, options in self.ACCEPTED:
+            with self.subTest(swaps=swaps, options=options):
+                self.assertNotEqual(replaced(sheet, swaps, **options), sheet)
 
     def test_one_of_two_equal_declarations_can_be_named_by_its_selector(self):
         self.assertEqual(replaced(".a{color: red}\n.b{color: red}", [(".b{color: red", ".b{color: var(--warn)", 1)], whole_sheet=True),
@@ -179,16 +210,7 @@ class ReplaceEachTests(unittest.TestCase):
                  for sheet, swaps, options in self.ACCEPTED + self.REFUSED for ending in ("\n", "\r\n")]
         # What a real theme looked like: the generated part with \\r\\n, the rest with \\n.
         cases.append((self.SHEET.replace(self.PART, self.PART.replace("\n", "\r\n")), *self.ACCEPTED[2][1:]))
-        runs = "\n".join(
-            "{ var theme = new Theme { StyleSheet = " + cs(sheet) + " };\ntry {\n" + replace_each("theme.StyleSheet", swaps, "x", **options)
-            + '\nConsole.Write(theme.StyleSheet); } catch (Exception e) { Console.Write("REFUSED " + e.Message); } Console.Write("\\u0001"); }'
-            for sheet, swaps, options in cases)
-        with tempfile.TemporaryDirectory() as folder:
-            source, program = Path(folder, "run.cs"), Path(folder, "run.exe")
-            source.write_text("using System;\nclass Theme { public string StyleSheet; }\nclass Run { static void Main() {\n"
-                              "Console.OutputEncoding = new System.Text.UTF8Encoding(false);\n" + runs + "\n} }", encoding="utf-8")
-            subprocess.run(["csc", "-nologo", "-codepage:65001", f"-out:{program}", str(source)], check=True, capture_output=True)
-            results = subprocess.run(["mono", str(program)], check=True, capture_output=True).stdout.decode("utf-8").split("\x01")[:-1]
+        results = run_csharp([(sheet, replace_each("theme.StyleSheet", swaps, "x", **options)) for sheet, swaps, options in cases])
         self.assertEqual(len(results), len(cases))
         for (sheet, swaps, options), result in zip(cases, results):
             with self.subTest(swaps=swaps, options=options, windows="\r" in sheet):
@@ -333,6 +355,7 @@ class CommandLineTests(unittest.TestCase):
         for part in ("throw new Exception(", "eSpace.MobileThemes", '"TEXTS\\n"',
                      "GetAllDescendantsOfType<OutSystems.Model.IExtendedProperty>()"):
             self.assertIn(part, listing)
+        self.assertIn("if (!string.IsNullOrWhiteSpace(style))", listing)  # a null would lose the report, a blank is no finding
         self.assertIsNone(re.search(r"\.(StyleSheet|CustomStyle)\s*=(?!=)", listing))
 
 

@@ -30,12 +30,25 @@ from lambda_kit import theme_editor_end
 REPORT = "report.json"
 FINDINGS = ("literals", "defined_twice", "undefined", "outside_theme", "inline_styles", "unused_exceptions")
 EXCEPTION_FIELDS = {"literal": {"selector", "property", "value"}, "variable": {"variable"}, "inline": {"style"}, "placement": set()}
-# ponytail: the basic colour names only; add the other CSS names when a theme uses one.
-_COLOUR_NAME = re.compile(r"(?<![\w.-])(?:white|black|red|green|blue|yellow|orange|gray|grey|silver|navy|maroon|purple|teal|olive"
-                          r"|lime|aqua|fuchsia)(?![\w.-])", re.I)
+_COLOUR_NAMES = """
+    aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue
+    chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey
+    darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray
+    darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen
+    fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki
+    lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen
+    lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime
+    limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue
+    mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive
+    olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum
+    powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue
+    slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke
+    yellow yellowgreen"""
+_COLOUR_NAME = re.compile(r"(?<![\w.-])(?:" + "|".join(_COLOUR_NAMES.split()) + r")(?![\w.-])", re.I)
 _COLOUR_PROPERTY = re.compile(r"color|background|border|shadow|fill|stroke|outline")
-_COLOUR = re.compile(r"#[0-9a-f]{3,8}\b|\b(?:rgb|hsl)a?\([^()]*\)", re.I)
-_LENGTH_PROPERTY = re.compile(r"(?:margin|padding).*|(?:row-|column-)?gap|font-size|.*radius")
+_COLOUR = re.compile(r"#[0-9a-f]{3,8}\b|(?<![\w-])(?:(?:rgb|hsl)a?|hwb|(?:ok)?(?:lab|lch)|color)\([^()]*\)", re.I)
+_LENGTH_PROPERTY = re.compile(r"(?:margin|padding).*|(?:grid-)?(?:row-|column-)?gap|font(?:-size)?|.*radius")
+# ponytail: absolute and font-relative units only; add %, vw and vh when a theme keeps its spacing in them.
 _LENGTH = re.compile(r"(?<![\w.])-?(?:\d+\.?\d*|\.\d+)(?:px|rem|em|pt)\b", re.I)
 _STRING = re.compile(r"""\"(?:\\.|[^"\\])*\"|'(?:\\.|[^'\\])*'""", re.S)
 _HIDDEN = "\0"
@@ -145,7 +158,7 @@ def _visible(value):
 
 
 def _normal(value):
-    value = "".join(value.lower().split())
+    value = re.sub(r" ?([,()/]) ?", r"\1", " ".join(value.lower().split()))  # rgb(1 10 0) is not rgb(11 0 0)
     short = re.fullmatch(r"#([0-9a-f]{3,4})", value)
     return "#" + "".join(digit * 2 for digit in short[1]) if short else value
 

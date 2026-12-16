@@ -7,7 +7,8 @@ eSpace => {
         texts += "@@@ " + kind + "." + owner + "\n" + text + "\n";
     };
     Action<string, string, string> inline = (kind, owner, style) => {
-        index += "inline\t" + kind + "\t" + owner + "\t" + style.Replace("\r", "").Replace("\n", " ").Replace("\t", " ") + "\n";
+        if (!string.IsNullOrWhiteSpace(style))
+            index += "inline\t" + kind + "\t" + owner + "\t" + style.Replace("\r", "").Replace("\n", " ").Replace("\t", " ") + "\n";
     };
     foreach (var theme in eSpace.MobileThemes)
         sheet("theme", theme.Name, theme.BaseTheme == null ? "" : theme.BaseTheme.Name, theme.StyleSheet);
@@ -18,7 +19,7 @@ eSpace => {
             var owner = flow.Name + "." + block.Name;
             if (!string.IsNullOrWhiteSpace(block.StyleSheet)) sheet("block", owner, "", block.StyleSheet);
             foreach (var widget in block.GetAllDescendantsOfType<OutSystems.Model.UI.Mobile.Widgets.IMobileWidget>())
-                if (!string.IsNullOrWhiteSpace(widget.CustomStyle)) inline("block", owner, widget.CustomStyle);
+                inline("block", owner, widget.CustomStyle);
             foreach (var extra in block.GetAllDescendantsOfType<OutSystems.Model.IExtendedProperty>())
                 if (extra.Property != null && extra.Property.Trim().ToLowerInvariant() == "style")
                     inline("block", owner, extra.Value == null ? "" : extra.Value.Text);
@@ -28,7 +29,7 @@ eSpace => {
             var owner = flow.Name + "." + screen.Name;
             if (!string.IsNullOrWhiteSpace(screen.StyleSheet)) sheet("screen", owner, "", screen.StyleSheet);
             foreach (var widget in screen.GetAllDescendantsOfType<OutSystems.Model.UI.Mobile.Widgets.IMobileWidget>())
-                if (!string.IsNullOrWhiteSpace(widget.CustomStyle)) inline("screen", owner, widget.CustomStyle);
+                inline("screen", owner, widget.CustomStyle);
             foreach (var extra in screen.GetAllDescendantsOfType<OutSystems.Model.IExtendedProperty>())
                 if (extra.Property != null && extra.Property.Trim().ToLowerInvariant() == "style")
                     inline("screen", owner, extra.Value == null ? "" : extra.Value.Text);

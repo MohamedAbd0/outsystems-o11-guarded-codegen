@@ -172,6 +172,30 @@ def _places(css, old):
     return found
 
 
+def _present(sheet, new):
+    """Whether `new` is in the sheet, whole or without its first characters right after the Theme Editor's part.
+
+    The vendor's notes report that Studio can drop two characters there. Nowhere else is a
+    shorter text accepted, or `h1{margin: 0}` would count as present because of `.card p{margin: 0}`.
+    """
+    start = theme_editor_end(sheet)
+    return new in sheet or (start > 0 and sheet[start:].lstrip().find(new[2:].lstrip()) in (0, 1))
+
+
+def _refuse_present(var, what):
+    """C# twin of _present: throws when {var}New is already in {var}Text."""
+    return (
+        f"    var {var}Flat = {var}Text.Replace(\"\\r\", \"\");\n"
+        f"    var {var}Own = {var}Flat.LastIndexOf({cs(THEME_EDITOR_MARK)}, StringComparison.Ordinal);\n"
+        f"    {var}Own = {var}Own < 0 ? 0 : {var}Flat.IndexOf(\"}}\", {var}Own, StringComparison.Ordinal) + 1;\n"
+        f"    var {var}Find = {var}New.Replace(\"\\r\", \"\");\n"
+        f"    var {var}Cut = {var}Own == 0 ? -1\n"
+        f"        : {var}Flat.Substring({var}Own).TrimStart().IndexOf({var}Find.Substring(2).TrimStart(), StringComparison.Ordinal);\n"
+        f"    if ({var}Flat.IndexOf({var}Find, StringComparison.Ordinal) >= 0 || {var}Cut == 0 || {var}Cut == 1)\n"
+        f"        throw new Exception({cs('Already present: ' + what)});\n"
+    )
+
+
 def _checked_swaps(swaps, append):
     """The swaps and the appended text with \\n line ends; ValueError when they are ambiguous."""
     swaps = [(old.replace("\r", ""), new.replace("\r", ""), count) for old, new, count in swaps]
@@ -209,7 +233,7 @@ def replaced(sheet, swaps, append="", whole_sheet=False):
         for at in reversed(found):
             rest = rest[:at] + new + rest[at + len(old):]
     if append:
-        if append[2:] in sheet:
+        if _present(sheet, append):
             raise ValueError("the text to add is already present")
         rest = rest.rstrip() + "\n" + append + "\n"
     return sheet[:start] + rest
@@ -239,8 +263,7 @@ def replace_each(target, swaps, what, append="", whole_sheet=False):
         f"    if (eFrom == 0) throw new Exception({cs('No Theme Editor part in the style sheet: ' + what)});\n")
     added = "" if not append else (
         f"    var eNew = {cs(append)};\n"
-        "    if (eText.Replace(\"\\r\", \"\").IndexOf(eNew.Substring(2), StringComparison.Ordinal) >= 0)\n"
-        f"        throw new Exception({cs('Already present: ' + what)});\n"
+        + _refuse_present("e", what) +
         "    eRest = eRest.TrimEnd() + \"\\n\" + eNew + \"\\n\";\n")
     return (
         "{\n"
@@ -282,9 +305,8 @@ def append_once(target, text, what):
 
     `target` is a C# lvalue such as `theme.StyleSheet`. Throws when the text is already
     there, so a second run refuses instead of adding it twice. The comparison ignores line
-    endings and the first two characters: a saved style sheet may not keep the line endings
-    you wrote, and the vendor's notes report that Studio can drop the first two characters of
-    text added right after the Theme Editor's part.
+    endings, which a saved style sheet may not keep, and knows the text again right after the
+    Theme Editor's part when it lost its first two characters there (from the vendor's notes).
 
     Write a theme's style sheet once per lambda. Inside the lambda that changed it, a theme
     keeps returning its old text (run on Studio), so a second append_once or replace_once
@@ -299,8 +321,7 @@ def append_once(target, text, what):
         "{\n"
         f"    var aText = {target} ?? \"\";\n"
         f"    var aNew = {cs(text.strip())};\n"
-        "    if (aText.Replace(\"\\r\", \"\").IndexOf(aNew.Replace(\"\\r\", \"\").Substring(2), StringComparison.Ordinal) >= 0)\n"
-        f"        throw new Exception({cs('Already present: ' + what)});\n"
+        + _refuse_present("a", what) +
         f"    {target} = (aText.Length == 0 ? \"\" : aText.TrimEnd() + \"\\n\") + aNew + \"\\n\";\n"
         "}"
     )
