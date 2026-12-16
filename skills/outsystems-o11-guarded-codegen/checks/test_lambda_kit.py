@@ -93,7 +93,7 @@ class AppendOnceTests(unittest.TestCase):
         code = append_once("theme.StyleSheet", ".track-card{padding:16px}", "track card rule")
         self.assertLess(code.index('throw new Exception("Already present: track card rule")'), code.index("theme.StyleSheet = "))
         self.assertIn('var aNew = ".track-card{padding:16px}";', code)
-        self.assertIn('aText.Replace("\\r", "").IndexOf(aNew.Replace("\\r", ""), StringComparison.Ordinal) >= 0', code)
+        self.assertIn('aText.Replace("\\r", "").IndexOf(aNew.Replace("\\r", "").Substring(2), StringComparison.Ordinal) >= 0', code)
         self.assertEqual(lint("eSpace => {\n" + code + "\n}"), [])
 
     def test_lint_reports_a_style_sheet_written_twice(self):
@@ -106,8 +106,8 @@ class AppendOnceTests(unittest.TestCase):
         self.assertIn("theme.StyleSheet is written more than once.", problems[0])
 
     def test_rejects_unsafe_target_and_empty_text(self):
-        for target, text in (("theme.StyleSheet; eSpace.Delete()", ".a{}"), ("theme.StyleSheet", "  ")):
-            with self.assertRaises(ValueError):
+        for target, text in (("theme.StyleSheet; eSpace.Delete()", ".a{}"), ("theme.StyleSheet", "  "), ("theme.StyleSheet", "ab")):
+            with self.subTest(text=text), self.assertRaises(ValueError):
                 append_once(target, text, "x")
 
 

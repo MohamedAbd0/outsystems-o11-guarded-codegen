@@ -151,8 +151,10 @@ def append_once(target, text, what):
     """C# statements that add `text` (a CSS rule, say) to the end of a text property, once.
 
     `target` is a C# lvalue such as `theme.StyleSheet`. Throws when the text is already
-    there, so a second run refuses instead of adding it twice. Line endings are ignored in
-    that comparison, because a saved style sheet may not keep the ones you wrote.
+    there, so a second run refuses instead of adding it twice. The comparison ignores line
+    endings and the first two characters: a saved style sheet may not keep the line endings
+    you wrote, and the vendor's notes report that Studio can drop the first two characters of
+    text added right after the Theme Editor's part.
 
     Write a theme's style sheet once per lambda. Inside the lambda that changed it, a theme
     keeps returning its old text (run on Studio), so a second append_once or replace_once
@@ -161,13 +163,13 @@ def append_once(target, text, what):
     """
     if not isinstance(target, str) or not _LVALUE.fullmatch(target):
         raise ValueError("target must be a dotted C# lvalue such as theme.StyleSheet")
-    if not isinstance(text, str) or not text.strip():
-        raise ValueError("the text to add must not be empty")
+    if not isinstance(text, str) or len(text.strip().replace("\r", "")) < 3:
+        raise ValueError("the text to add needs at least 3 characters")
     return (
         "{\n"
         f"    var aText = {target} ?? \"\";\n"
         f"    var aNew = {cs(text.strip())};\n"
-        "    if (aText.Replace(\"\\r\", \"\").IndexOf(aNew.Replace(\"\\r\", \"\"), StringComparison.Ordinal) >= 0)\n"
+        "    if (aText.Replace(\"\\r\", \"\").IndexOf(aNew.Replace(\"\\r\", \"\").Substring(2), StringComparison.Ordinal) >= 0)\n"
         f"        throw new Exception({cs('Already present: ' + what)});\n"
         f"    {target} = (aText.Length == 0 ? \"\" : aText.TrimEnd() + \"\\n\") + aNew + \"\\n\";\n"
         "}"
