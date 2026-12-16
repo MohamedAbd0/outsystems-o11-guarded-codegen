@@ -1,12 +1,14 @@
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from audit_styles import declarations, read_styles
+from audit_styles import audit, declarations, read_styles
 
 
 def units(text):
@@ -82,6 +84,135 @@ class ReadStylesTests(StylesFolder):
             with self.subTest(message=message), self.assertRaises(ValueError):
                 self.save(message)
                 read_styles(self.folder)
+
+
+class AuditTests(StylesFolder):
+    PART = '/* To modify this CSS, click "Open Theme Editor". */\n:root{--color-primary: #123456; color: #123456}\n'
+    BASE = ":root{--color-text: #111; --token-space: 8px}"
+
+    def audit(self, *sheets, base=BASE, exceptions=None, inline=()):
+        """audit() of sheets given as {owner: css}, such as {"theme.Music": "..."}."""
+        self.save(report(*((*owner.split(".", 1), "", css) for owner, css in sheets), inline=inline))
+        return audit(self.folder, self.file("base.css", base), self.file("exceptions.json", exceptions and json.dumps(exceptions)))
+
+    def file(self, name, text):
+        if text is None:
+            return None
+        (self.folder / name).write_text(text, encoding="utf-8")
+        return self.folder / name
+
+    def test_equal_literals_are_one_finding_with_every_place(self):
+        found = self.audit(("theme.Music", ".a{color:#FFF}\n.a{gap: 4px}"), ("block.Main.Card", "@media print{.b{color: #ffffff}}"))
+        self.assertEqual(found["literals"], [
+            {"value": "#ffffff", "count": 2, "places": [
+                {"owner": "theme.Music", "selector": ".a", "property": "color", "spelling": "color:#FFF"},
+                {"owner": "block.Main.Card", "selector": "@media print > .b", "property": "color", "spelling": "color: #ffffff"}]},
+            {"value": "4px", "count": 1, "places": [
+                {"owner": "theme.Music", "selector": ".a", "property": "gap", "spelling": "gap: 4px"}]}])
+        self.assertEqual(found["outside_theme"], ["block.Main.Card"])
+
+    def test_what_counts_as_a_literal(self):
+        for declaration, values in (
+                ("border: 1px solid RGBA(0, 0, 0, .5)", ["rgba(0,0,0,.5)"]), ("background: White", ["white"]),
+                ("margin-left: -8px", ["-8px"]), ("padding: 4px 8px 4px", ["4px", "8px"]), ("border-top-left-radius: .5rem", [".5rem"]),
+                ("font-size: 12pt", ["12pt"]), ("padding: calc(var(--token-space) + 2px)", ["2px"]), ("fill: #abcd", ["#aabbccdd"]),
+                ("--x: 8px", []), ("gap: 0", []), ("gap: 0px", []), ("width: 8px", []), ("color: transparent", []),
+                ("padding: var(--token-space, calc(4px + 4px))", []), ("background: url(a.svg#fff)", []), ("content: '#fff'", []),
+                ("color: rgba(var(--color-text), .5)", []), ("animation: red 2s", []), ("grid-area: gold", []),
+                ("background: var(--white)", []), ("background-image: image-set(red.png)", [])):
+            with self.subTest(declaration=declaration):
+                found = self.audit(("theme.Music", ".a{" + declaration + "}"), base=self.BASE + ":root{--white: #fff}")
+                self.assertEqual(sorted(literal["value"] for literal in found["literals"]), sorted(values))
+
+    def test_a_variable_defined_twice_under_one_selector(self):
+        found = self.audit(("theme.Music", ":root{--ink:#111}.a{gap:0}:root{--ink:#222}"))
+        self.assertEqual(found["defined_twice"], [{"variable": "--ink", "owner": "theme.Music", "selector": ":root", "count": 2}])
+
+    def test_a_variable_may_be_defined_again_for_another_case(self):
+        for sheets in ([("theme.Music", ":root{--ink:#111}@media print{:root{--ink:#222}}")],
+                       [("theme.Music", self.PART + self.PART + ":root{--color-primary:#222}")],
+                       [("theme.Music", ":root{--ink:#111}"), ("theme.Night", ":root{--ink:#222}")]):
+            with self.subTest(sheets=sheets):
+                self.assertEqual(self.audit(*sheets)["defined_twice"], [])
+
+    def test_the_generated_part_defines_variables_and_has_no_findings(self):
+        found = self.audit(("theme.Music", self.PART + ".a{color: var(--color-primary)}"))
+        self.assertEqual((found["literals"], found["undefined"], found["not_checked"]), ([], [], []))
+
+    def test_a_variable_used_but_defined_nowhere(self):
+        css = ".a{gap: var(--gone); margin: var( --gone-too ,1px); color: var(--color-text)}"
+        found = self.audit(("theme.Music", css))
+        self.assertEqual(found["undefined"], [{"variable": "--gone", "places": [
+            {"owner": "theme.Music", "selector": ".a", "property": "gap", "spelling": "gap: var(--gone)"}]}])
+
+    def test_says_which_checks_did_not_run(self):
+        used = ".a{gap: var(--gone)}"
+        found = self.audit(("theme.Music", used), base=None)
+        self.assertEqual((found["undefined"], len(found["not_checked"])), ([], 1))
+        self.assertIn("--base", found["not_checked"][0])
+        found = self.audit(("block.Main.Card", used))
+        self.assertEqual(found["undefined"], [])
+        self.assertIn("no theme of its own", " ".join(found["not_checked"]))
+        self.save(report(("theme", "Music", "", used), ("block", "Main.Card", "", ":root{--gone: 1px}"))[:-8])
+        found = audit(self.folder, self.file("base.css", self.BASE))
+        self.assertEqual(found["undefined"], [])
+        self.assertIn("block.Main.Card", " ".join(found["not_checked"]))
+
+    def test_the_base_tells_the_generation(self):
+        for base, generation in ((":root{--font-size-base: 16px}", "classic"), (":root{--color-text: #111}", "3.x"),
+                                 (":root{--font-size-base: 16px; --color-text: #111}", "unknown"), (None, "unknown")):
+            with self.subTest(base=base):
+                self.assertEqual(self.audit(("theme.Music", ""), base=base)["generation"], generation)
+
+    EXCEPTIONS = [
+        {"kind": "literal", "owner": "theme.Music", "selector": ".a", "property": "color", "value": "#FFF", "reason": "brand"},
+        {"kind": "variable", "owner": "theme.Music", "variable": "--progress", "reason": "set by a client action"},
+        {"kind": "variable", "owner": "theme.Music", "variable": "--ink", "reason": "old browsers"},
+        {"kind": "inline", "owner": "screen.Main.Home", "style": "width: 40%", "reason": "row data"},
+        {"kind": "placement", "owner": "block.Main.Card", "reason": "used by another module"}]
+    SHEETS = (("theme.Music", ":root{--ink: #111; --ink: #222}.a{color: #ffffff; width: var(--progress)}"), ("block.Main.Card", ".b{gap: 0}"))
+
+    def test_an_exception_removes_its_finding_and_a_stale_one_is_reported(self):
+        inline = [("screen", "Main.Home", "width: 40%")]
+        before, after = (self.audit(*self.SHEETS, inline=inline, exceptions=entries) for entries in (None, self.EXCEPTIONS))
+        for kind in ("literals", "defined_twice", "undefined", "outside_theme", "inline_styles"):
+            self.assertEqual((len(before[kind]), after[kind]), (1, []), kind)
+        self.assertEqual(after["unused_exceptions"], [])
+        stale = dict(self.EXCEPTIONS[0], selector=".gone")
+        self.assertEqual(self.audit(*self.SHEETS, exceptions=[stale])["unused_exceptions"], [stale])
+
+    def test_an_exception_is_not_stale_when_its_check_did_not_run(self):
+        self.assertEqual(self.audit(("theme.Music", ""), base=None, exceptions=self.EXCEPTIONS[1:2])["unused_exceptions"], [])
+
+    def test_refuses_an_exception_without_a_reason_or_with_another_shape(self):
+        for entries in ({}, ["x"], [{}], [dict(self.EXCEPTIONS[1], reason=" ")], [dict(self.EXCEPTIONS[1], kind="colour")],
+                        [dict(self.EXCEPTIONS[1], selector=".a")], [dict(self.EXCEPTIONS[4], owner=3)]):
+            with self.subTest(entries=entries), self.assertRaises(ValueError):
+                self.file("exceptions.json", json.dumps(entries))
+                self.save(report())
+                audit(self.folder, None, self.folder / "exceptions.json")
+
+    def run_tool(self, *options):
+        return subprocess.run([sys.executable, str(ROOT / "tools" / "audit_styles.py"), str(self.folder), *options],
+                              capture_output=True, env=dict(os.environ, PYTHONIOENCODING="cp1252"))
+
+    def test_exit_codes(self):
+        base = ("--base", str(self.file("base.css", self.BASE)))
+        clean, literal = ("theme", "Music", "", ".a{gap: 0}"), ("theme", "Music", "", ".عنوان{gap: 4px}")
+        for message, options, code in (
+                (report(clean), base, 0), (report(literal), base, 1), (report(literal), (), 1), (report(clean), (), 2),
+                (report(clean)[:-4], base, 2), (report(), base, 2), (report(clean)[:9], base, 2)):
+            with self.subTest(message=message, options=options):
+                self.save(message)
+                self.assertEqual(self.run_tool(*options).returncode, code)
+        self.save(report(literal))
+        self.assertIn(".عنوان", self.run_tool().stdout.decode("utf-8"))
+
+    def test_broken_css_is_refused_with_its_owner(self):
+        self.save(report(("block", "Main.Card", "", ".a{gap: 4px")))
+        run = self.run_tool()
+        self.assertEqual((run.returncode, run.stdout), (2, b""))
+        self.assertIn(b"block.Main.Card", run.stderr)
 
 
 if __name__ == "__main__":
