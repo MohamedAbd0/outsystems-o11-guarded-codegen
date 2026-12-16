@@ -21,7 +21,7 @@ Start from the frame or mock-up: note each visible part, what the user can do wi
 | Table | `ITableRecords` | |
 | File picker | `IUpload` | |
 | A group used in more than one place | A block and `IMobileBlockInstanceWidget` | Section 2 |
-| Colours, spacing, typography | CSS classes in the theme | One `append_once("theme.StyleSheet", rules, ...)` for new rules, `replace_once(...)` to change one; one write per theme per lambda |
+| Colours, spacing, typography | CSS classes in the theme | One `append_once("theme.StyleSheet", rules, ...)` for new rules, `replace_once(...)` to change one, `replace_each(...)` for repeated values ([Theme](theme.md)); one write per theme per lambda |
 
 Container, Expression, Button, List and block instance were run on Studio *(checked)*; the other rows come from the API reference, so let the compile check confirm their members before relying on them.
 
@@ -152,8 +152,8 @@ This section is about what the generator creates. A finding on something that wa
 
 | Pattern | In a generator |
 |---|---|
-| Inline CSS style | No `CustomStyle` and no extended property named `style`: use a class in the theme. `lint` reports both. A value that depends on row data (the width of a bar) has no class route: ask the user, then `lint(code, allow_inline_style=True)`. The page names the extended property; counting `CustomStyle` as well is this skill's reading of house rule 1 |
-| CSS in the screen's style sheet | Rules go in the theme, not in a screen's `StyleSheet` |
+| Inline CSS style | No `CustomStyle` and no extended property named `style`: use a class in the theme. `lint` reports both. A value that depends on row data (the width of a bar) has no class route: ask the user, then `lint(code, allow_inline_style=True)`. The page names the extended property; counting `CustomStyle` as well is this skill's reading of house rule 1. `audit_styles.py` finds existing ones ([Theme](theme.md)) |
+| CSS in the screen's style sheet | Rules go in the theme, not in a screen's `StyleSheet`. To move existing ones, see [Theme](theme.md), section 2 |
 | Server requests in client events | Do not call a server action from On Initialize, On Ready, On Render or On After Fetch. Loading through the screen's own aggregate or data action is this skill's suggestion; the page's advice is about mobile local storage ([Mobile modules](mobile.md)) |
 | Multiple server requests (Aggregates or actions) inside Client Actions | One server call per client action. When a flow needs several, they belong in one server action: say so, and let the user decide who builds it |
 | Visible disabled button | A button the user is not allowed to use is hidden (`SetVisible(...)` or an `IIfWidget`), not only disabled, and the server action checks the permission anyway. A button disabled while its own save runs is another case and stays visible |

@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -9,6 +10,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from audit_styles import audit, declarations, read_styles
+from lambda_kit import lint, replace_each, replaced, theme_editor_end
 
 
 def units(text):
@@ -104,12 +106,17 @@ class AuditTests(StylesFolder):
     def test_equal_literals_are_one_finding_with_every_place(self):
         found = self.audit(("theme.Music", ".a{color:#FFF}\n.a{gap: 4px}"), ("block.Main.Card", "@media print{.b{color: #ffffff}}"))
         self.assertEqual(found["literals"], [
-            {"value": "#ffffff", "count": 2, "places": [
+            {"value": "#ffffff", "count": 2, "variables": [], "places": [
                 {"owner": "theme.Music", "selector": ".a", "property": "color", "spelling": "color:#FFF"},
                 {"owner": "block.Main.Card", "selector": "@media print > .b", "property": "color", "spelling": "color: #ffffff"}]},
-            {"value": "4px", "count": 1, "places": [
+            {"value": "4px", "count": 1, "variables": [], "places": [
                 {"owner": "theme.Music", "selector": ".a", "property": "gap", "spelling": "gap: 4px"}]}])
         self.assertEqual(found["outside_theme"], ["block.Main.Card"])
+
+    def test_a_literal_names_the_variables_that_already_hold_its_value(self):
+        found = self.audit(("theme.Music", self.PART + ":root{--brand: #123456; --x: #123456 !important}.a{color: #123456; gap: 8px}"))
+        self.assertEqual([(literal["value"], literal["variables"]) for literal in found["literals"]],
+                         [("#123456", ["--brand", "--color-primary"]), ("8px", ["--token-space"])])
 
     def test_what_counts_as_a_literal(self):
         for declaration, values in (
@@ -213,6 +220,30 @@ class AuditTests(StylesFolder):
         run = self.run_tool()
         self.assertEqual((run.returncode, run.stdout), (2, b""))
         self.assertIn(b"block.Main.Card", run.stderr)
+
+
+class GuideTests(StylesFolder):
+    def test_the_guide_examples_run_and_agree(self):
+        guide = (ROOT / "guides" / "theme.md").read_text(encoding="utf-8")
+        change, read_back = re.findall(r"```python\n(.*?)```", guide, re.S)
+        entries = json.loads(re.search(r"```json\n(.*?)```", guide, re.S)[1])
+        names = {"replace_each": replace_each, "replaced": replaced, "theme_editor_end": theme_editor_end, "read_styles": read_styles}
+        exec(change, names)
+        self.assertEqual(lint("eSpace => {\n" + names["edit"] + "\n}"), [])
+        twice = eval(re.search(r"such as `(\(.*?\))`\.\n", guide)[1])
+        self.assertEqual(replaced(":root{--ink: #111; --gap: 8px}:root{--ink: #222}", [twice], whole_sheet=True),
+                         ":root{--gap: 8px}:root{--ink: #222}")
+        sheet = AuditTests.PART + ".a{color: #1a79cb}" * 4 + ".btn-play{background: #1a79cb}"
+        after = AuditTests.PART + replaced(sheet, names["SWAPS"], append=names["VARIABLES"])  # Studio added a copy of its part
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.folder)
+        for folder, css in (("styles", sheet), ("after", after.rstrip())):
+            self.folder = Path(folder)
+            self.folder.mkdir()
+            self.save(report(("theme", "MusicCatalogue", "", css)))
+        exec(read_back, names)
+        Path("exceptions.json").write_text(json.dumps(entries), encoding="utf-8")
+        self.assertEqual(len(audit("styles", None, "exceptions.json")["unused_exceptions"]), 3)
 
 
 if __name__ == "__main__":

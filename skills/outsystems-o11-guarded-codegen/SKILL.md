@@ -1,6 +1,6 @@
 ---
 name: outsystems-o11-guarded-codegen
-description: Python generators that emit C# Model API lambdas for a native OutSystems 11 Reactive or Mobile module, applied through the Service Studio MCP (applyModelApiCode). Use when writing, testing or re-running a Python script that generates O11 edits (blocks, widgets, events, actions, labels, CSS), when an O11 edit repeats or must be re-applied after a reset, when turning a design into native, reusable components, when wiring a list-row button to a parent screen action, when generated action nodes come out stacked and need a tree layout, when generated elements need purpose names, when composing patch stages into one lambda, when reviewing a generator for over-building ("what can we cut"), or when checking a generated change before merge and publish. Also for "python generator for OutSystems", "مولّد بايثون للـ OutSystems", "سكريبت بايثون يطلع lambda للموديول". See servicestudio-mcp-oml for the raw Model API, outsystems-remote-apply-and-test for a remote Studio.
+description: Python generators that emit C# Model API lambdas for a native OutSystems 11 Reactive or Mobile module, applied through the Service Studio MCP (applyModelApiCode). Use when writing, testing or re-running a Python script that generates O11 edits (blocks, widgets, events, actions, labels, CSS), when an O11 edit repeats or must be re-applied after a reset, when turning a design into native, reusable components, when wiring a list-row button to a parent screen action, when generated action nodes come out stacked and need a tree layout, when auditing a theme or unifying its CSS variables, when composing patch stages into one lambda, when reviewing a generator for over-building ("what can we cut"), or when checking a generated change before merge and publish. Also for "python generator for OutSystems", "مولّد بايثون للـ OutSystems", "سكريبت بايثون يطلع lambda للموديول". See servicestudio-mcp-oml for the raw Model API, outsystems-remote-apply-and-test for a remote Studio.
 ---
 
 # OutSystems 11 guarded codegen
@@ -41,7 +41,7 @@ These five hold for everything a generator emits. They exist because generated m
 ## The loop
 
 1. **Look before writing.** Call `createSessionToken` once and list the open modules (`listOpenModules`, or `listApps` on an older server) to confirm the module and its type; for a `Mobile` or `MobileLibrary` module read [Mobile modules](guides/mobile.md) too. Read the screen, block or action you will touch (`getScreen`, `getWebBlock`, `getClientAction`) and save `getValidationMessages` as the baseline. Then open an edit session with `startOmlEditSession` (when the server has that tool): every apply needs one, even a compile check. When the change builds UI, apply `tools/list_blocks.cs` to list the blocks you can reuse; it throws by design and saves nothing.
-2. **Write the generator**, or less when rule 5 says so. Start from [Writing generators](guides/generators.md) and `tools/lambda_kit.py`. A change to what exists is a targeted patch, shaped like the example in that guide. A block that is wholly new follows `examples/build_track_card.py`; read [Native components](guides/native.md) first. A list-row button that must call an action on the parent screen needs only a JSON spec for `tools/wire_button.py`.
+2. **Write the generator**, or less when rule 5 says so. Start from [Writing generators](guides/generators.md) and `tools/lambda_kit.py`. A change to what exists is a targeted patch, shaped like the example in that guide. A block that is wholly new follows `examples/build_track_card.py`; read [Native components](guides/native.md) first. A list-row button that must call an action on the parent screen needs only a JSON spec for `tools/wire_button.py`. Repeated CSS values become variables with `replace_each`, after an audit ([Theme](guides/theme.md)).
 3. **Test offline.** Unit tests on the emitted text, and `lint()` must return nothing. Then read your own generator once for rule 5 and cut what you find (the lean review in [Evidence and review](guides/evidence.md)).
 4. **Check against Studio without changing it.** Compile check, then dry run, then compare the dry run's diagnostics with the baseline. [Studio lifecycle](guides/studio.md) has the exact calls.
 5. **Apply for real**, read the changed elements back, and compare again.
@@ -51,7 +51,7 @@ These five hold for everything a generator emits. They exist because generated m
 
 Stop and report as soon as a step fails. A guard that throws is the generator working: nothing was saved.
 
-Stop earlier when the task says so. With no Studio connection, or when the user says not to touch Studio, do steps 2 and 3, write the lookups from what the user told you, and report that the offline rung is all that was reached, with steps 4 to 6 as what remains.
+Stop earlier when the task says so. With no Studio connection, or when the user says not to touch Studio, do steps 2 and 3, write the lookups from what the user told you, and report that the offline rung is all that was reached, with steps 4 to 6 as what remains. A request for an audit only ends with its report: no generator ([Theme](guides/theme.md), section 2).
 
 ## What each check proves
 
@@ -76,6 +76,7 @@ python3 "$SKILL/tools/lambda_kit.py" lint patch.cs                              
 python3 "$SKILL/tools/lambda_kit.py" compile-check patch.cs > patch.compile.cs       # apply the output: Studio answers "COMPILED"
 python3 "$SKILL/tools/lambda_kit.py" dry-run patch.cs > patch.dryrun.cs              # apply the output: Studio answers "DRYRUN"
 python3 "$SKILL/tools/verify_candidate.py" before/ after/                            # new diagnostics, protected elements
+python3 "$SKILL/tools/audit_styles.py" styles/ --base base.css                       # what is not unified in a theme
 ```
 
 `before/` and `after/` are folders you fill from the MCP ([Studio lifecycle](guides/studio.md)); `examples/before` and `examples/after` are a pair that passes.
@@ -85,6 +86,8 @@ python3 "$SKILL/tools/verify_candidate.py" before/ after/                       
 | `tools/lambda_kit.py` | Import in every generator: quoting, lookups, guards, CSS edits, `layout()`, `combine()`, `lint()`, and the two wrappers |
 | `tools/wire_button.py` | Button in a list row → block event → screen action on the parent. `--help` lists the spec fields |
 | `tools/list_blocks.cs` | Lambda that reports every block in the module and its references |
+| `tools/list_styles.cs` | Lambda that reports every style sheet and inline style in the module |
+| `tools/audit_styles.py` | Audits that saved report: written-out values, variables, CSS outside the theme, inline styles |
 | `tools/verify_candidate.py` | Compares two folders of raw MCP output: before and after |
 | `examples/build_track_card.py` | Worked generator: a block built once, placed twice, an action laid out as a tree |
 
@@ -96,6 +99,7 @@ Read only what the task needs. In the guides, *(checked)* marks a statement that
 |---|---|
 | Any generator: file shape, quoting, guards, stages, deletion, tests | [Writing generators](guides/generators.md) |
 | Turning a design into widgets, blocks, events and action flows; what Code Quality reports | [Native components](guides/native.md) |
+| Auditing a theme, turning repeated values into variables, moving CSS into the theme | [Theme audit and unification](guides/theme.md) |
 | Calling the MCP: sessions, compile check, dry run, apply, merge, publish, failures | [Studio lifecycle](guides/studio.md) |
 | Comparing before and after, testing the published build, independent review, lean review (what to cut) | [Evidence and review](guides/evidence.md) |
 | REST contracts, overlapping requests, files and media | [Runtime boundaries](guides/runtime.md) |

@@ -25,6 +25,7 @@ All examples use a fictional music catalogue. The skill contains no customer or 
 - A change is a small Python file kept in Git. Running it again prints the same lambda, so it can be re-applied after a reset.
 - Ready tools: a row button wired to a block event and a screen action, a before/after comparison of Studio's diagnostics, and helpers for quoting, guards, CSS edits and layout.
 - A review format that hunts only for what to delete.
+- A theme audit: which colours, sizes and variables are not unified, where each one is, and one guarded edit that swaps the repeated values.
 - Python standard library only, and the same folder works in Claude Code and Codex.
 
 **Reports you can trust**
@@ -80,14 +81,17 @@ Everything lives in `skills/outsystems-o11-guarded-codegen/`.
 | `guides/native.md` | Design to native widgets, reusable blocks, names, action flows |
 | `guides/studio.md` | The MCP calls in order: compile check, dry run, apply, merge, publish, failures |
 | `guides/mobile.md` | Mobile modules: local storage, sync, plugins, what a browser test leaves out |
+| `guides/theme.md` | Theme audit, turning repeated values into variables, moving CSS into the theme |
 | `guides/evidence.md`, `guides/runtime.md` | Before/after comparison, browser tests, independent and lean review; runtime boundaries |
 | `tools/lambda_kit.py` | Quoting, lookups, guards, CSS edits, tree layout, stage composition, lint, compile-check and dry-run wrappers |
 | `tools/wire_button.py` | Generator: list-row button → block event → parent screen action |
 | `tools/list_blocks.cs` | Lambda that lists every reusable block in the module and its references |
+| `tools/list_styles.cs` | Lambda that reports every style sheet and inline style in the module |
+| `tools/audit_styles.py` | Reports what is not unified in that saved report: JSON, offline |
 | `tools/verify_candidate.py` | Compares raw MCP output before and after a change |
 | `examples/build_track_card.py` | Worked generator: a block built once, placed twice, an action laid out as a tree |
 | `checks/` | Offline tests |
-| `evals/` | Five test tasks for the skill, and the over-built generator the review task reads |
+| `evals/` | Six test tasks for the skill, and the files two of them read |
 
 ## Install
 
@@ -113,16 +117,19 @@ cd skills/outsystems-o11-guarded-codegen && python3 -m unittest discover -s chec
 
 ## Verification status
 
-- 59 offline tests pass, including one that runs the example in `guides/generators.md` and tests of each command line's exit code.
+- 88 offline tests pass, including ones that run the examples in `guides/generators.md` and `guides/theme.md`, tests of each command line's exit code, and one that compiles and runs the C# of `replace_each` under Mono (skipped where `csc` and `mono` are missing).
 - Every C# template was run on Service Studio 11 through the MCP, in memory with a final throw, so nothing was saved: `wire_button.py` end to end (a repeat run passes; a button or handler that already passes a different value, and a row value that does not resolve, are refused), the whole `build_track_card.py` output on a fixture screen (six action nodes on six different points, two instances placed and bound), `layout()` on a flow with a For Each, a Switch, nested Ifs and an exception handler, `remove_client_action`, `find`, `require_unset`, `require_resolved` and `replace_once` (on a block's style sheet; on a theme it compiled). The lookups of `list_blocks.cs` were run and the file compile-checked; the guide example was compile-checked.
 - `append_once` compiled and ran on a theme in a dry run. A theme's style sheet does not read back inside the lambda that wrote it, so the guides allow one write per theme per lambda and `lint` reports a second.
+- The theme tools, on one real Reactive module with a classic theme, nothing saved: `list_styles.cs` returned the whole 51 kB theme and one inline style (the module had no block or screen style sheet, so those two branches returned nothing); `audit_styles.py` read it, and its counts matched a separate search; `replace_each` ran on a block's sheet and read back as `replaced()` predicts, and passed a dry run on the theme with 20 equal declarations in one write.
 - `verify_candidate.py` was run on real MCP output: a baseline against a dry run (it listed the `InvalidIconLibrary` error the validator reports after any theme style-sheet write) and runs that did not finish (refused, exit code 2).
 - The lambdas that test agents wrote with the skill for the label, new-block and second-screen tasks compiled on Studio. The row-button task's lambda is `wire_button.py`'s own output.
 - Statements marked *(checked)* in the guides were observed that way. Rows marked as coming from the API reference were not run.
 - On a newly created Mobile module with no screens of its own, in memory with a final throw: a generator built with `lambda_kit` (a local entity, a screen reading it through a local aggregate with a record limit, a List, an empty-state If, and a button whose screen action calls `TriggerOfflineDataSync`) passed `lint`, the compile check and the dry run with no new error (one new warning: the new screen kept only the Registered role, and the module had no other role to give it), and `tools/list_blocks.cs` ran unchanged. Nothing was merged, published or run on a device; the rest of `guides/mobile.md` comes from OutSystems' Code Quality page and mobile documentation.
-- Not run: a real apply, merge and publish on a demo module; `append_once` refusing a second run after a merge; the Playwright example against a published screen.
+- Not run: a real apply, merge and publish on a demo module; `append_once` refusing a second run after a merge; a merge of `replace_each` and its read-back; the theme tools on a Mobile module or an OutSystems UI 3 theme; the Playwright example against a published screen.
 
 ## Related
+
+`guides/theme.md` points at OutSystems' own [`osui-theme-migration`](https://github.com/OutSystems/outsystems-ui) skill (BSD-3-Clause) for moving an app to OutSystems UI 3; nothing is copied from it.
 
 Rule 5 and the lean review are adapted, in this skill's own words, from the [Ponytail](https://github.com/DietrichGebert/ponytail) plugin by DietrichGebert (MIT).
 

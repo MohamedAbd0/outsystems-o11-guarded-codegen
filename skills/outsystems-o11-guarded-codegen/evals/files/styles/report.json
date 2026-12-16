@@ -1,0 +1,5 @@
+{
+  "exceptionMessage": "STYLES\nsheet\ttheme\tTuneShelf\tOutSystemsUI\t508\nsheet\tblock\tComponents.TrackCard\t\t29\ninline\tscreen\tMainFlow.Home\tmargin-top: 12px\nTEXTS\n@@@ theme.TuneShelf\n/* The following CSS was created using Theme Editor. */\n/* To modify this CSS, click \"Open Theme Editor\". */\n:root {\n    --color-primary: #1a79cb;\n}\n.theme-start{}\n:root{--ink: #14212b; --radius: 8px}\n.btn-play{background: #1a79cb; color: var(--ink); border-radius: var(--radius)}\n.btn-shuffle{background: #1a79cb; border-radius: 8px}\n.track-link{color: #1A79CB}\n.artist-link{color: #1a79cb}\n.track-card{padding: 12px; border-radius: 8px}\n.album-card{padding: 12px; color: var(--muted)}\n:root{--ink: #22313d}\n@@@ block.Components.TrackCard\n.track-title{font-size: 14px}\n",
+  "validationMessages": [],
+  "mutatedOmlPath": ""
+}

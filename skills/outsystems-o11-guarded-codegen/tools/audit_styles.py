@@ -198,16 +198,24 @@ def audit(folder, base=None, exceptions=None):
             used.add(key)
         return key in kept
 
-    base_names = set() if base is None else {
-        name for _, name, _, _ in _read_css("the base style sheet", Path(base).read_bytes().decode("utf-8-sig")) if name.startswith("--")}
-    defined, places, twice, uses = set(base_names), {}, [], {}
+    values = {}  # {variable: every value it is given}
+
+    def define(found):
+        for _, name, value, _ in found:
+            if name.startswith("--"):
+                values.setdefault(name, set()).add(_normal(value))
+
+    if base is not None:
+        define(_read_css("the base style sheet", Path(base).read_bytes().decode("utf-8-sig")))
+    base_names = set(values)
+    places, twice, uses = {}, [], {}
     for sheet in sheets:
         owner, css = sheet["owner"], sheet["css"]
         end = theme_editor_end(css) if sheet["kind"] == "theme" else 0
-        defined |= {name for _, name, _, _ in _read_css(owner, css[:end])}
+        define(_read_css(owner, css[:end]))
         own = _read_css(owner, css[end:])
         definitions = Counter((selector, name) for selector, name, _, _ in own if name.startswith("--"))
-        defined |= {name for _, name in definitions}
+        define(own)
         twice += [{"variable": name, "owner": owner, "selector": selector, "count": count}
                   for (selector, name), count in definitions.items() if count > 1 and not keep("variable", owner, name)]
         for selector, name, value, spelling in own:
@@ -226,13 +234,14 @@ def audit(folder, base=None, exceptions=None):
     if not any(owner.startswith("theme.") for owner in missing + [sheet["owner"] for sheet in sheets]):
         not_checked.append("The theme: this module has no theme of its own, so audit the module that holds the one it uses.")
     undefined = [] if not_checked else [
-        {"variable": variable, "places": left} for variable, found in uses.items() if variable not in defined
+        {"variable": variable, "places": left} for variable, found in uses.items() if variable not in values
         for left in [[place for place in found if not keep("variable", place["owner"], variable)]] if left]
     return {
         "generation": {(True, False): "classic", (False, True): "3.x"}.get(
             ("--font-size-base" in base_names, "--color-text" in base_names), "unknown"),
         "not_checked": not_checked,
-        "literals": sorted(({"value": value, "count": len(found), "places": found} for value, found in places.items()),
+        "literals": sorted(({"value": value, "count": len(found), "variables": sorted(name for name in values if value in values[name]),
+                             "places": found} for value, found in places.items()),
                            key=lambda literal: -literal["count"]),
         "defined_twice": twice,
         "undefined": undefined,

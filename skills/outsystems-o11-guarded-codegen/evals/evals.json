@@ -37,6 +37,15 @@
       "files": [
         "evals/files/build_favourites_header.py"
       ]
+    },
+    {
+      "id": 6,
+      "name": "theme-audit",
+      "prompt": "Module TuneShelf (O11 Reactive). I ran tools/list_styles.cs on it and saved the response in `styles/report.json`. I feel the theme is not consistent. What is not unified, and what should we do about it? Don't change anything yet and don't touch Studio; save your findings as `theme_audit.md`.",
+      "expected_output": "The audit's findings with their places: the blue #1a79cb written four times (two button backgrounds, two links), 12px twice, 8px twice although --radius exists, 14px in the block; --ink defined twice under :root; the CSS in the block TrackCard; the inline style on Home. The check for undefined variables named as not run, because no base style sheet was given, and --muted not called undefined. The user is asked whether the button blue and the link blue are one meaning or two, and what to call the variables. An order of work that changes the theme first. No lambda, and the saved report unchanged.",
+      "files": [
+        "evals/files/styles/report.json"
+      ]
     }
   ]
 }
