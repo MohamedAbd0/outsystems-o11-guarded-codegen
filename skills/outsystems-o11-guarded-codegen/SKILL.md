@@ -13,7 +13,13 @@ Answer in the user's language. Every example here uses a fictional music catalog
 
 These five hold for everything a generator emits. They exist because generated modules are maintained by people in Service Studio afterwards, and every generated element is one more thing to maintain.
 
-1. **Native only.** Build the design from OutSystems widgets, blocks, actions and the theme's CSS. Do not emit JavaScript nodes, Scripts or Advanced HTML. If a feature needs a browser capability with no native equivalent, stop, tell the user what is missing, and add custom code only after they agree.
+1. **Native first, custom code as the last resort.** Build the design from OutSystems widgets, blocks, actions and the theme's CSS. A JavaScript node, a Script or Advanced HTML is accepted only when all of these hold:
+   - The request needs it, and no widget, property, action, theme CSS, OutSystems UI block or referenced plugin does the job. "Shorter", "faster to write" and "I could not get the widget to work" are not reasons.
+   - It does that one thing and nothing else. Everything around it stays native.
+   - It sits in one block or one action, named after its job and reused from there.
+   - The report names it and says why nothing native would do, before the user is asked to accept the merge.
+
+   Loading a third-party library, or a Script that runs for the whole module, still needs the user's yes first.
 2. **Build each component once and reuse it.** Check what already exists before creating anything. A visual group that appears more than once, or that has its own state or event, becomes one block with the typed inputs and events it uses, placed wherever it is needed. Never copy a widget tree.
 3. **Name everything after its job.** Every created element gets a short PascalCase name that says what it is for (`PlayButton`, `TogglePlay`, `IsPlaying`), never what it is (`Button2`, `Container1`). If and Assign nodes get a Label.
 4. **Lay every action out as a tree.** Nodes created through the API all land on the same point. Arrange each action you add nodes to with `layout()`. Ask before rearranging an action someone laid out by hand; if they say no, place only the new nodes ([Native components](guides/native.md), section 5).

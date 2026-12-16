@@ -31,7 +31,13 @@ Text in a second language has a native route besides `choose()`: the module's ow
 
 The widget types live in `ServiceStudio.Plugin.NRWidgets`, except `ITextWidget`, `IIfWidget` and `IMobileBlockInstanceWidget`, which are in `OutSystems.Model.UI.Mobile.Widgets`. Write them fully qualified: a bare `IExpression` is a different type with the same name. The compile check usually catches it; the vendor reference records cases where it takes the runner down instead.
 
-When a part has no native element (drawing on a canvas, the microphone, a third-party widget), do not reach for a JavaScript node or Advanced HTML. Tell the user which part it is and what the options are. Custom code enters a generator only after they say yes, and then the generator's tests call `lint(code, allow_custom_code=True)` so the exception is visible.
+When a part has no native element (drawing on a canvas, the microphone, the clipboard), custom code is accepted within the limits of house rule 1:
+
+- Look first: the table above, the `list_blocks.cs` report, and the client actions the module already references. Write down what you ruled out; the report needs it.
+- Keep only the browser call in the JavaScript node. Pass values in and out through its typed parameters, and leave conditions, state, messages and server calls to native nodes. Never put user data into HTML unescaped.
+- Prefer a JavaScript node inside one named action to Advanced HTML, and either of them to a Script. A Script for the whole module, or a third-party library, needs the user's yes first.
+- Put a comment in the generator that says what has no native equivalent, and have its tests call `lint(code, allow_custom_code=True)` so the exception is visible. They also assert how many custom-code elements the lambda creates, because the flag lifts the check for all of them. The `lambda_kit.py lint` command has no such flag: it still reports the custom code and exits 1, and that line must be the only one.
+- No custom-code element was run on Studio for this skill. Take the members from the vendor's reference and let the compile check confirm them.
 
 ## 2. Build once, reuse
 

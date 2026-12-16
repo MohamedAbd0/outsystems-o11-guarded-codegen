@@ -254,7 +254,7 @@ class LintTests(unittest.TestCase):
         # an input or variable may be named after the plain thing it carries
         self.assertEqual(self.problems('card.CreateInputParameter("Label");\ncard.CreateLocalVariable("Value");'), [])
 
-    def test_custom_code_needs_approval(self):
+    def test_custom_code_is_reported_unless_allowed(self):
         for bad in ("var js = act.CreateNode<N.IJavaScriptNode>(\"RunScript\");\n" + layout("act"),
                     'var html = card.CreateWidget<X.IAdvancedHtml>("RawMarkup");',
                     'card.SetOnRenderJavascript("alert(1)");', 'card.JavaScript="alert(1)";'):

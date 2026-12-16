@@ -15,7 +15,7 @@ All examples use a fictional music catalogue. The skill contains no customer or 
 
 **The result reads like a developer built it**
 
-- Native widgets, blocks and actions only. `lint` reports JavaScript, custom HTML and inline styles.
+- Native widgets, blocks and actions first. JavaScript or custom HTML is the last resort, kept small and named in the report. `lint` reports both, and inline styles.
 - A component is built once as a block and placed wherever it is needed. One lambda lists the blocks the module already has.
 - Every element is named after its job, and every action flow is laid out as a tree with labelled If and Assign nodes.
 - Text in two languages is quoted correctly for both C# and OutSystems expressions.
@@ -61,7 +61,7 @@ The diagram shows the order of the checks. On a Mobile app the browser test leav
 
 ## House rules the skill enforces
 
-1. **Native only.** Widgets, blocks, actions and theme CSS. No JavaScript nodes or custom HTML without the user's approval.
+1. **Native first.** Widgets, blocks, actions and theme CSS. JavaScript or custom HTML only for what nothing native does: one small piece, in one named place, explained in the report. A third-party library or a module-wide Script needs the user's approval first.
 2. **Build each component once and reuse it.** A design becomes blocks with typed inputs and events, placed wherever needed.
 3. **Name everything after its job.** `PlayButton`, `TogglePlay`, `IsPlaying`; never `Button2`.
 4. **Lay every action out as a tree.** Generated nodes are arranged, never left stacked.

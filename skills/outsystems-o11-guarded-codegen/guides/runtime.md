@@ -1,6 +1,6 @@
 # Runtime boundaries
 
-Use only the section relevant to the current feature. The examples describe a fictional music catalogue. Where a section mentions a browser adapter (the microphone, audio playback, the clipboard), that is custom code: under house rule 1 it needs the user's agreement first and stays as small as the capability requires.
+Use only the section relevant to the current feature. The examples describe a fictional music catalogue. Where a section mentions a browser adapter (the microphone, audio playback, the clipboard), that is custom code: house rule 1 accepts it only where nothing native does the job, kept as small as the capability requires and named in the report.
 
 ## Typed services
 

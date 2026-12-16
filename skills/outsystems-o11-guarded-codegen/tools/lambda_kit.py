@@ -370,8 +370,8 @@ def lint(lambda_code, allow_custom_code=False, keep_layout=(), allow_inline_styl
 
     Checks the host contract (envelope, no Save, no early return, no Console or
     System.-qualified names) and the house rules: every created element has a short name
-    that says what it is for; no JavaScript or custom HTML unless the user approved it
-    (`allow_custom_code=True`); every action that gets nodes is arranged with layout();
+    that says what it is for; no JavaScript or custom HTML unless nothing native does the job
+    (`allow_custom_code=True`, within the limits of house rule 1); every action that gets nodes is arranged with layout();
     every If and Assign node has a Label; no style sheet is written twice. `keep_layout` names the C# variables of actions
     someone arranged by hand and the user asked not to rearrange.
 
@@ -409,7 +409,7 @@ def lint(lambda_code, allow_custom_code=False, keep_layout=(), allow_inline_styl
     if not allow_custom_code:
         for marker, what in _CUSTOM_CODE:
             if re.search(marker, code):
-                problems.append(f"The lambda adds {what}. Use native widgets and actions; custom code needs the user's explicit approval.")
+                problems.append(f"The lambda adds {what}. Use native widgets and actions; custom code is the last resort, for what nothing native does (house rule 1).")
     if not allow_inline_style and _INLINE_STYLE.search(lambda_code):
         problems.append("The lambda sets an inline style (CustomStyle, or an extended property named style). "
                         "Put the rule in a class in the theme. A value that depends on row data has no class "
