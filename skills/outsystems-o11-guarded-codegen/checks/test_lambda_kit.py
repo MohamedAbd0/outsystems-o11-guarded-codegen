@@ -2,14 +2,17 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from lambda_kit import (append_once, body, choose, combine, compile_check, cs, dry_run, find, layout, lint,
-                        os_literal, os_text, remove_client_action, replace_once, require_resolved, require_unset)
+                        os_literal, os_text, remove_client_action, replace_each, replace_once, replaced, require_resolved,
+                        require_unset, theme_editor_end)
 
 
 class QuotingTests(unittest.TestCase):
@@ -109,6 +112,95 @@ class AppendOnceTests(unittest.TestCase):
         for target, text in (("theme.StyleSheet; eSpace.Delete()", ".a{}"), ("theme.StyleSheet", "  "), ("theme.StyleSheet", "ab")):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 append_once(target, text, "x")
+
+
+class ReplaceEachTests(unittest.TestCase):
+    PART = '/*  To modify this CSS, click "Open Theme Editor".  */\n:root {\n    --color-primary: #fff;\n    color: #fff;\n}\n'
+    # Studio was seen to keep several copies of its generated part, so there are two here.
+    SHEET = (PART + PART + ".a{color: #fff; background-color: #fff}\n.b{color: #ffffff}\n.c{\n  gap: 1px;\n  color: #fff;\n}\n"
+             "/* color: #fff; */\n.d{color: #fff !important}\n.عنوان{color: red}\n.e{color: red}")
+    INK = [("color: #fff", "color: var(--ink)", 2)]
+    ROOT = ".start{}\n:root{--ink: #fff}"
+    # sheet, swaps, options: what both languages must agree on.
+    ACCEPTED = (
+        (SHEET, INK, {}),
+        (SHEET, INK, {"append": ROOT}),
+        (SHEET, [("gap: 1px;\n  color: #fff", "gap: var(--gap);\n  color: var(--ink)", 1), ("color: #ffffff", "color: var(--ink)", 1)], {}),
+        (SHEET, [("color: #fff", "color: var(--ink)", 2), ("background-color: #fff", "background-color: var(--paper)", 1)], {}),
+        (SHEET, [(".عنوان{color: red", ".عنوان{color: var(--warn)", 1)], {}),
+        (".a{color:red}", [("color:red", "color:var(--warn)", 1)], {"whole_sheet": True}),
+    )
+    REFUSED = (
+        (SHEET, [("color: #fff", "color: var(--ink)", 3)], {}),
+        (SHEET, [("gap: 2px", "gap: var(--gap)", 1)], {}),
+        (".a{color: #fff} .b{color: #fff}", INK, {}),
+        (SHEET + "\n" + ROOT, INK, {"append": ROOT}),
+        (SHEET + "\n" + ROOT[2:], INK, {"append": ROOT}),
+    )
+
+    def test_changes_whole_declarations_after_the_generated_part(self):
+        own = self.SHEET[2 * len(self.PART):]
+        self.assertEqual(replaced(self.SHEET, self.INK), self.PART * 2 + own.replace(
+            ".a{color: #fff", ".a{color: var(--ink)").replace("  color: #fff;\n}", "  color: var(--ink);\n}"))
+
+    def test_one_of_two_equal_declarations_can_be_named_by_its_selector(self):
+        self.assertEqual(replaced(".a{color: red}\n.b{color: red}", [(".b{color: red", ".b{color: var(--warn)", 1)], whole_sheet=True),
+                         ".a{color: red}\n.b{color: var(--warn)}")
+
+    def test_refuses_what_it_cannot_do_exactly(self):
+        for sheet, swaps, options in self.REFUSED:
+            with self.subTest(swaps=swaps, end=sheet[-20:]), self.assertRaises(ValueError):
+                replaced(sheet, swaps, **options)
+
+    def test_rejects_swaps_that_are_unsafe_to_emit(self):
+        good = ("color: red", "color: var(--warn)", 1)
+        for target, swaps, append in (
+                ("theme.StyleSheet; eSpace.Delete()", [good], ""),
+                ("theme.StyleSheet", [], ""),
+                ("theme.StyleSheet", [(" ", "x", 1)], ""),
+                ("theme.StyleSheet", [("color: red", "color: blue", 0)], ""),
+                ("theme.StyleSheet", [good], "ab"),
+                ("theme.StyleSheet", [good, good], ""),
+                ("theme.StyleSheet", [good, (".b{color: red", ".b{color: blue", 1)], ""),
+                ("theme.StyleSheet", [("color: red", "gap: 0; color: red", 1)], ""),
+                ("theme.StyleSheet", [good, ("color: blue", "color: red", 1)], "")):
+            with self.subTest(swaps=swaps, append=append), self.assertRaises(ValueError):
+                replace_each(target, swaps, "x", append=append)
+
+    def test_writes_the_sheet_once_after_every_check(self):
+        code = replace_each("theme.StyleSheet", self.INK, "ink", append=self.ROOT)
+        self.assertEqual(lint("eSpace => {\n" + code + "\n}"), [])
+        self.assertEqual(code.count("theme.StyleSheet = "), 1)
+        self.assertLess(code.rindex("throw new Exception("), code.index("theme.StyleSheet = "))
+
+    @unittest.skipUnless(shutil.which("csc") and shutil.which("mono"), "needs csc and mono")
+    def test_the_csharp_does_what_the_python_twin_does(self):
+        cases = [(sheet.replace("\n", ending), swaps, options)
+                 for sheet, swaps, options in self.ACCEPTED + self.REFUSED for ending in ("\n", "\r\n")]
+        # What a real theme looked like: the generated part with \\r\\n, the rest with \\n.
+        cases.append((self.SHEET.replace(self.PART, self.PART.replace("\n", "\r\n")), *self.ACCEPTED[2][1:]))
+        runs = "\n".join(
+            "{ var theme = new Theme { StyleSheet = " + cs(sheet) + " };\ntry {\n" + replace_each("theme.StyleSheet", swaps, "x", **options)
+            + '\nConsole.Write(theme.StyleSheet); } catch (Exception e) { Console.Write("REFUSED " + e.Message); } Console.Write("\\u0001"); }'
+            for sheet, swaps, options in cases)
+        with tempfile.TemporaryDirectory() as folder:
+            source, program = Path(folder, "run.cs"), Path(folder, "run.exe")
+            source.write_text("using System;\nclass Theme { public string StyleSheet; }\nclass Run { static void Main() {\n"
+                              "Console.OutputEncoding = new System.Text.UTF8Encoding(false);\n" + runs + "\n} }", encoding="utf-8")
+            subprocess.run(["csc", "-nologo", "-codepage:65001", f"-out:{program}", str(source)], check=True, capture_output=True)
+            results = subprocess.run(["mono", str(program)], check=True, capture_output=True).stdout.decode("utf-8").split("\x01")[:-1]
+        self.assertEqual(len(results), len(cases))
+        for (sheet, swaps, options), result in zip(cases, results):
+            with self.subTest(swaps=swaps, options=options, windows="\r" in sheet):
+                try:
+                    expected = replaced(sheet.replace("\r", ""), swaps, **options)
+                except ValueError:
+                    self.assertTrue(result.startswith("REFUSED "), result)
+                else:
+                    self.assertEqual(result.replace("\r", ""), expected)
+                    if "whole_sheet" not in options:  # the generated part keeps every byte
+                        end = theme_editor_end(sheet)
+                        self.assertEqual(result[:end], sheet[:end])
 
 
 class CodeQualityLintTests(unittest.TestCase):

@@ -11,6 +11,8 @@ Nothing here talks to Studio: every function returns text.
     require_unset(expr, what)     C# guard: an expression is still empty
     require_resolved(expr, what)  C# check: an expression parsed and resolved after you set it
     replace_once(target, old, new, what)  C# swap of a unique marker in a style sheet
+    replace_each(target, swaps, what)     C# swap of repeated CSS declarations, each with its exact count
+    replaced(sheet, swaps)                the same swap in Python, on a saved style sheet
     append_once(target, text, what)       C# that adds text (a CSS rule) unless it is already there
     remove_client_action(name)    C# guarded delete of an unused, non-public client action
     layout(action)                C# that arranges an action's nodes as a tree (moves nodes only)
@@ -31,6 +33,8 @@ import sys
 
 HEAD = "eSpace => {"
 NODES = "OutSystems.Model.Logic.Nodes."
+# A comment Studio writes into the part of a theme it generates from the Theme Editor.
+THEME_EDITOR_MARK = 'To modify this CSS, click "Open Theme Editor".'
 _NAME = re.compile(r"[A-Za-z_]\w*", re.ASCII)
 _LVALUE = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+", re.ASCII)
 # C# regular string literals cannot hold these raw; json.dumps(ensure_ascii=False) leaves them raw.
@@ -143,6 +147,132 @@ def replace_once(target, old, new, what):
         "    if (rAt < 0 || rText.IndexOf(rMarker, rAt + 1, StringComparison.Ordinal) >= 0)\n"
         f"        throw new Exception({cs('Marker missing or not unique: ' + what)});\n"
         f"    {target} = rText.Substring(0, rAt) + {cs(new)} + rText.Substring(rAt + rMarker.Length);\n"
+        "}"
+    )
+
+
+def theme_editor_end(sheet):
+    """Where the part Studio generates from the Theme Editor ends; 0 when there is none.
+
+    It ends with the first rule after the last mark: a real theme held seven equal copies.
+    """
+    at = sheet.rfind(THEME_EDITOR_MARK)
+    return 0 if at < 0 else sheet.find("}", at) + 1
+
+
+def _places(css, old):
+    """Positions of `old` where it is whole declarations, so `color: #fff` skips `background-color: #fff`."""
+    found, at = [], css.find(old)
+    while at >= 0:
+        before, after = css[:at].rstrip(), css[at + len(old):].lstrip()
+        whole = (not before or before[-1] in "{};/") and (not after or after[0] in ";}")
+        if whole:
+            found.append(at)
+        at = css.find(old, at + (len(old) if whole else 1))
+    return found
+
+
+def _checked_swaps(swaps, append):
+    """The swaps and the appended text with \\n line ends; ValueError when they are ambiguous."""
+    swaps = [(old.replace("\r", ""), new.replace("\r", ""), count) for old, new, count in swaps]
+    append = append.strip().replace("\r", "")
+    if not swaps:
+        raise ValueError("swaps must not be empty")
+    if append and len(append) < 3:
+        raise ValueError("the text to add needs at least 3 characters")
+    for index, (old, new, count) in enumerate(swaps):
+        if not old.strip():
+            raise ValueError("the text to swap must not be empty")
+        if type(count) is not int or count < 1:
+            raise ValueError(f"the count of {old!r} must be a whole number from 1")
+        if any(_places(other, old) for at, (other, _, _) in enumerate(swaps) if at != index):
+            raise ValueError(f"{old!r} is also inside another swap, so its count would depend on their order")
+        if any(_places(other, old) for _, other, _ in swaps):
+            raise ValueError(f"a replacement contains {old!r}, so a second run would not be detected")
+    return swaps, append
+
+
+def replaced(sheet, swaps, append="", whole_sheet=False):
+    """What replace_each leaves in a style sheet whose line ends are \\n; ValueError where its C# throws.
+
+    Compare it with the sheet you read back after the merge.
+    """
+    swaps, append = _checked_swaps(swaps, append)
+    start = 0 if whole_sheet else theme_editor_end(sheet)
+    if not whole_sheet and not start:
+        raise ValueError("no Theme Editor part in the style sheet")
+    rest = sheet[start:]
+    for old, new, count in swaps:
+        found = _places(rest, old)
+        if len(found) != count:
+            raise ValueError(f"expected {count} of {old!r}, found {len(found)}")
+        for at in reversed(found):
+            rest = rest[:at] + new + rest[at + len(old):]
+    if append:
+        if append[2:] in sheet:
+            raise ValueError("the text to add is already present")
+        rest = rest.rstrip() + "\n" + append + "\n"
+    return sheet[:start] + rest
+
+
+def replace_each(target, swaps, what, append="", whole_sheet=False):
+    """C# statements that swap repeated CSS declarations in one style sheet, in a single write.
+
+    `swaps` is a list of (old, new, count). `old` is whole declarations, such as
+    `color: #fff`, or one named by its selector, such as `.track-card{color: #fff`. Every
+    count must match exactly, or it throws before it writes. `append` is added at the end as
+    in append_once, for the variables the swaps use.
+
+    Only the CSS after the part Studio generates from the Theme Editor is changed, and that
+    part must be there; `whole_sheet=True` is for a block, a screen, or a theme without it.
+    The changed part is written with \\n line ends, because a real theme mixed both kinds.
+
+    Do not put it in a lambda with another edit of the same sheet: see append_once.
+    """
+    if not isinstance(target, str) or not _LVALUE.fullmatch(target):
+        raise ValueError("target must be a dotted C# lvalue such as theme.StyleSheet")
+    swaps, append = _checked_swaps(swaps, append)
+    olds, news = (", ".join(cs(swap[part]) for swap in swaps) for part in (0, 1))
+    start = "    var eFrom = 0;\n" if whole_sheet else (
+        f"    var eFrom = eText.LastIndexOf({cs(THEME_EDITOR_MARK)}, StringComparison.Ordinal);\n"
+        "    eFrom = eFrom < 0 ? 0 : eText.IndexOf(\"}\", eFrom, StringComparison.Ordinal) + 1;\n"
+        f"    if (eFrom == 0) throw new Exception({cs('No Theme Editor part in the style sheet: ' + what)});\n")
+    added = "" if not append else (
+        f"    var eNew = {cs(append)};\n"
+        "    if (eText.Replace(\"\\r\", \"\").IndexOf(eNew.Substring(2), StringComparison.Ordinal) >= 0)\n"
+        f"        throw new Exception({cs('Already present: ' + what)});\n"
+        "    eRest = eRest.TrimEnd() + \"\\n\" + eNew + \"\\n\";\n")
+    return (
+        "{\n"
+        f"    var eText = {target} ?? \"\";\n"
+        + start +
+        "    var eRest = eText.Substring(eFrom).Replace(\"\\r\", \"\");\n"
+        f"    var eOlds = new[] {{ {olds} }};\n"
+        f"    var eNews = new[] {{ {news} }};\n"
+        f"    var eCounts = new[] {{ {', '.join(str(count) for _, _, count in swaps)} }};\n"
+        "    for (var eSwap = 0; eSwap < eOlds.Length; eSwap++)\n"
+        "    {\n"
+        "        var eOld = eOlds[eSwap];\n"
+        "        var eSeen = 0;\n"
+        "        var eAt = eRest.IndexOf(eOld, StringComparison.Ordinal);\n"
+        "        while (eAt >= 0)\n"
+        "        {\n"
+        "            var eBefore = eRest.Substring(0, eAt).TrimEnd();\n"
+        "            var eAfter = eRest.Substring(eAt + eOld.Length).TrimStart();\n"
+        "            var eWhole = (eBefore.Length == 0 || \"{};/\".IndexOf(eBefore[eBefore.Length - 1]) >= 0)\n"
+        "                && (eAfter.Length == 0 || \";}\".IndexOf(eAfter[0]) >= 0);\n"
+        "            if (eWhole)\n"
+        "            {\n"
+        "                eRest = eRest.Substring(0, eAt) + eNews[eSwap] + eRest.Substring(eAt + eOld.Length);\n"
+        "                eSeen++;\n"
+        "            }\n"
+        "            eAt = eRest.IndexOf(eOld, eAt + (eWhole ? eNews[eSwap].Length : 1), StringComparison.Ordinal);\n"
+        "        }\n"
+        "        if (eSeen != eCounts[eSwap])\n"
+        f"            throw new Exception(\"Expected \" + eCounts[eSwap] + \" of '\" + eOld + \"' (\" + {cs(what)} + \"), found \" + eSeen);\n"
+        "    }\n"
+        + added +
+        f"    {target} = eText.Substring(0, eFrom) + eRest;\n"
         "}"
     )
 
