@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import unittest
@@ -233,6 +234,14 @@ class CommandLineTests(unittest.TestCase):
     def test_the_shipped_lambda_keeps_the_host_contract(self):
         listing = (ROOT / "tools" / "list_blocks.cs").read_bytes().decode("utf-8")
         self.assertEqual(lint(listing), [])
+
+    def test_style_listing_reads_and_never_writes(self):
+        listing = (ROOT / "tools" / "list_styles.cs").read_bytes().decode("utf-8")
+        self.assertEqual(lint(listing), [])
+        for part in ("throw new Exception(", "eSpace.MobileThemes", '"TEXTS\\n"',
+                     "GetAllDescendantsOfType<OutSystems.Model.IExtendedProperty>()"):
+            self.assertIn(part, listing)
+        self.assertIsNone(re.search(r"\.(StyleSheet|CustomStyle)\s*=(?!=)", listing))
 
 
 class LintTests(unittest.TestCase):
