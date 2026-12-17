@@ -17,7 +17,7 @@ These four hold, or each exception has a written reason:
 
 1. Apply `tools/list_styles.cs` in an edit session and save the whole response as `styles/report.json`, outside any public repository. It throws by design and saves nothing *(checked; a 51 kB message came back whole)*.
 2. Audit and report. **Stop here unless the user asked for changes.**
-3. Put the decisions to the user: the name and value of each variable, which equal values mean different things (a brand blue and a link blue), and which findings stay as exceptions. Never merge two meanings because the values match. Reuse a variable that already holds the value (`variables` in the audit) before adding one.
+3. Put the decisions to the user: the name and value of each variable, which equal values mean different things (a brand blue and a link blue), and which findings stay as exceptions. Never merge two meanings because the values match. Reuse a variable that already holds the value before adding one: `variables` in the audit names those that can be read at every place of the finding. One defined under another selector, such as `.dark`, or in another theme, is not offered.
 4. Change the theme only, with one `replace_each`. Then the usual loop: lint, compile check, dry run, apply, read back.
 5. Merge on acceptance, publish on request. Then check the served CSS on Login and two other screens.
 6. Move CSS out of blocks and screens last, one owner at a time, because a move changes where a rule applies. Add the rule to the theme, publish and check it, and remove the old one as a separate change.
@@ -59,10 +59,11 @@ edit = replace_each("theme.StyleSheet", SWAPS, "blue variables", append=VARIABLE
 ```
 
 - Each old text is whole declarations, copied from `spelling` in the audit. The count is how many places in that owner have that spelling. Another count on Studio throws before anything is written.
+- Comments in the sheet are left alone, and no old text may hold one.
 - When equal declarations mean different things, start each one at its selector, exactly as the sheet writes it.
 - A variable defined twice: the last definition applies. Swap the earlier one away, from its selector, such as `(":root{--ink: #111; --gap: 8px", ":root{--gap: 8px", 1)`.
 - Giving a value to a variable that had none changes what the user sees, so it is a change of its own.
-- The lambda can count differently from the audit: a commented-out rule is counted, a declaration with a comment inside it or right after it is not, and a place you kept as an exception is. It then refuses. Start the old text at the selector, or change that place by itself.
+- The lambda can count differently from the audit: a declaration with a comment inside it is not counted, and a place you kept as an exception is. It then refuses. Start the old text at the selector, or change that place by itself.
 - Only the CSS after the Theme Editor's part is changed. A value in that part is changed by the user, in the Theme Editor. `whole_sheet=True` is for a theme without that part, a block or a screen.
 - Keep the value the same when you introduce a variable. A new value is a separate change the user can see.
 

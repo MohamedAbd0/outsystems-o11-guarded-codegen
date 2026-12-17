@@ -651,7 +651,7 @@ def _name_problems(stage, texts):
             continue
         free = re.search(rf"\.Any\([^;]*\.Name=={literal[0]}\)\)\{{?throw", stage[:created.start()])
         tested = target and re.search(rf"(?<![\w.]){target}\.Name!=(?:{literal[0]}|{re.escape(argument)})\)", stage[created.end():])
-        if not inside and not free and not tested:
+        if method != "CreateNode" and not inside and not free and not tested:
             problems.append(f"Nothing checks that the name {name} is free. A taken name does not fail: the model adds {name[1:-1]}2, "
                             "so a second run would duplicate it. Put require_name(variable, name) right after it.")
     for renamed in _RENAMED.finditer(stage):
@@ -678,8 +678,8 @@ def lint(lambda_code, allow_custom_code=False, keep_layout=(), allow_inline_styl
 
     Checks the host contract (envelope, no Save, no early return, no Console or
     System.-qualified names, nothing MCP contract 6 rejects) and the house rules: every created
-    element has a short name that says what it is for, and a check that the name was free unless
-    it sits in something the same stage created; no JavaScript or custom HTML unless nothing native
+    element has a short name that says what it is for, and (nodes apart) a check that the name was
+    free unless it sits in something the same stage created; no JavaScript or custom HTML unless nothing native
     does the job (`allow_custom_code=True`, within the limits of house rule 1); every action that
     gets nodes is arranged with layout(); every If and Assign node has a Label; no style sheet is
     written twice. `keep_layout` names the C# variables of actions someone arranged by hand and the

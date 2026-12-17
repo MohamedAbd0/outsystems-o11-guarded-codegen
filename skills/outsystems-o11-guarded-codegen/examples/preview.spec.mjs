@@ -10,7 +10,7 @@ test('the second row previews the selected recording', async ({ page }) => {
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toContainText('Glass Waltz');
   await expect(rows.nth(1)).toContainText('Copper Moon');
-  // The Preview button is what the change added, so finding it also shows the browser has the new build.
+  // wire_button.py only wires the button, so seeing it does not prove which build this is: its effect below does.
   await rows.nth(1).getByRole('button', { name: 'Preview', exact: true }).click();
   await expect(page.getByTestId('playing-track')).toHaveText('Copper Moon');
 });

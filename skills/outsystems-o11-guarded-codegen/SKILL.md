@@ -7,6 +7,8 @@ description: Python generators that emit C# Model API lambdas for a native OutSy
 
 A generator is a Python file that prints one C# lambda, `eSpace => { ... }`. The Service Studio MCP runs that lambda against the open module with `applyModelApiCode`. Python owns the inputs, the quoting and the tests; the lambda owns the lookups, the guards and the edits. The generator itself never talks to Studio, so its output can be read, tested and checked before anything changes.
 
+This skill is written for MCP contract 6, and what it emits also runs on the older contracts. The server states its own number in its instructions ([Studio lifecycle](guides/studio.md)).
+
 Answer in the user's language. Every example here uses a fictional music catalogue; keep real project names and evidence in the project, never in this skill.
 
 ## House rules
@@ -36,7 +38,7 @@ These five hold for everything a generator emits. They exist because generated m
 
    Least applies to what gets built, never to how it is checked. A generator keeps its guards, `require_resolved`, names and Labels, `layout()` and offline tests. A hand-written lambda or a `wire_button` spec has no tests of its own, but still goes through `lint`, the compile check, the dry run and the report. When you simplify on purpose, leave a `# ponytail:` comment in the generator that names the limit and when to lift it.
 
-`lambda_kit.lint()` checks rules 1, 3 and 4 on the emitted text. It also reports an inline style and `GetUserId()` passed as an argument, after two patterns of OutSystems' Code Quality ([Native components](guides/native.md), section 7, says where this skill goes further than the page). Rule 2 is a design decision: see [Native components](guides/native.md). Rule 5 cannot be read off the emitted text: the lean review in [Evidence and review](guides/evidence.md) checks it.
+`lambda_kit.lint()` checks rules 1, 3 and 4 on the emitted text. It also reports C# that contract 6 rejects, a new name nobody checked is free, an inline style and `GetUserId()` passed as an argument, after two patterns of OutSystems' Code Quality ([Native components](guides/native.md), section 7, says where this skill goes further than the page). Rule 2 is a design decision: see [Native components](guides/native.md). Rule 5 cannot be read off the emitted text: the lean review in [Evidence and review](guides/evidence.md) checks it.
 
 ## The loop
 
@@ -45,7 +47,7 @@ These five hold for everything a generator emits. They exist because generated m
 3. **Test offline.** Unit tests on the emitted text, and `lint()` must return nothing. Then read your own generator once for rule 5 and cut what you find (the lean review in [Evidence and review](guides/evidence.md)).
 4. **Check against Studio without changing it.** Compile check, then dry run, then compare the dry run's diagnostics with the baseline. [Studio lifecycle](guides/studio.md) has the exact calls.
 5. **Apply for real**, read the changed elements back, and compare again.
-6. **Merge** when the user accepts the change. **Publish only when the user asks for it.**
+6. **Merge** when the user accepts the change. The vendor's skill merges as its default last step; with this one, wait for the user. **Publish only when the user asks for it.**
 7. **Close the edit session** with `endOmlEditSession` once the change is merged or given up. It discards whatever was not merged.
 8. **Report** what changed, which checks ran, which did not, and what was left out on purpose. If the change was published, test the published build in a browser first.
 
@@ -57,7 +59,8 @@ Stop earlier when the task says so. With no Studio connection, or when the user 
 
 | Check | Proves | Does not prove |
 |---|---|---|
-| Unit tests and `lint()` | Quoting, guard order, house rules, deterministic output | That a member or type exists |
+| `lint()` | None of the shapes it knows is in the text | That the lambda is right, or compiles |
+| Unit tests | Quoting, guard order, deterministic output: what you wrote an assertion for | That a member or type exists |
 | Compile check | Every member and type exists in this Studio version | That the lookups find anything |
 | Dry run plus `verify_candidate.py` | The lambda runs on this module; which diagnostics it adds | What is saved, or how it behaves |
 | Apply and read back | The saved candidate holds the change | What the user sees |

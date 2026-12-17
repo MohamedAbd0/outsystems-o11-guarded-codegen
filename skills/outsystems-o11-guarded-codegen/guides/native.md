@@ -36,7 +36,7 @@ When a part has no native element (drawing on a canvas, the microphone, the clip
 - Look first: the table above, the `list_blocks.cs` report, and the client actions the module already references. Write down what you ruled out; the report needs it.
 - Keep only the browser call in the JavaScript node. Pass values in and out through its typed parameters, and leave conditions, state, messages and server calls to native nodes. Never put user data into HTML unescaped.
 - Prefer a JavaScript node inside one named action to Advanced HTML, and either of them to a Script. A Script for the whole module, or a third-party library, needs the user's yes first.
-- Put a comment in the generator that says what has no native equivalent, and have its tests call `lint(code, allow_custom_code=True)` so the exception is visible. They also assert how many custom-code elements the lambda creates, because the flag lifts the check for all of them. The `lambda_kit.py lint` command has no such flag: it still reports the custom code and exits 1, and that line must be the only one.
+- Put a comment in the generator that says what has no native equivalent, and have its tests call `lint(code, allow_custom_code=True)` so the exception is visible. They also assert how many custom-code elements the lambda creates, because the flag lifts the check for all of them. On the command line the same exception is `lambda_kit.py lint --allow-custom-code`.
 - No custom-code element was run on Studio for this skill. Take the members from the vendor's reference and let the compile check confirm them.
 
 ## 2. Build once, reuse
@@ -78,7 +78,7 @@ Decide who owns each piece of state before generating. The block owns what only 
 - Pass the name when creating: `CreateWidget<...IButton>("PlayButton")`. An unnamed widget shows up in Studio as `Button`, `Button2`, …
 - `CreateNode<T>("Name")` names call and trigger nodes. For If and Assign nodes the argument is ignored *(checked)*: set `.Label`.
 - Names are identities. Tests, expressions and other modules refer to them, so a second run of the generator must produce the same names. Never build a name from a counter or a position.
-- Creating something whose name is taken does not fail: the API silently returns `TrackCard2` *(checked)*. Look for the name first and throw. Widget names are shared across widget types: a second `PlayButton`, even a Container, comes back as `PlayButton2` *(checked)*, so comparing the returned `.Name` with the one you asked for catches it too.
+- Creating something whose name is taken does not fail: the API silently returns `TrackCard2` *(checked)*. Look for the name first and throw. Widget names are shared across widget types: a second `PlayButton`, even a Container, comes back as `PlayButton2` *(checked)*, so comparing the returned `.Name` with the one you asked for catches it too: that is `require_name(var, name)`.
 
 ## 4. Widget trees
 
@@ -97,6 +97,7 @@ Decide who owns each piece of state before generating. The block owns what only 
 
 ```csharp
 var use = host.CreateWidget<OutSystems.Model.UI.Mobile.Widgets.IMobileBlockInstanceWidget>("FeaturedCard");
+if (use.Name != "FeaturedCard") throw new Exception("FeaturedCard is already taken: got " + use.Name);  // require_name()
 use.SourceBlock = card;
 use.SetArgumentValue(card.InputParameters.Single(input => input.Name == "Title"), "\"Copper Moon\"");
 use.EventHandlers.Single(link => link.Event == playRequested).Handler = handler;

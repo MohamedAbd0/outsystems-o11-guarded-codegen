@@ -2,7 +2,7 @@
 
 ## Before and after
 
-`tools/verify_candidate.py BEFORE AFTER` compares two folders of raw MCP output. There is nothing to convert.
+`tools/verify_candidate.py BEFORE AFTER [--expect RULE_ID]` compares two folders of raw MCP output. There is nothing to convert.
 
 | File | Put in it |
 |---|---|
@@ -17,9 +17,11 @@ What it reports:
 - **warnings**: new diagnostics of type Warning. Decide each one: fix it, or accept it and say why. An edit can surface a warning on an element it did not touch: adding a screen to a flow brought up a role warning on two other screens of that flow that the baseline call had not listed *(checked)*. Say so in the report instead of fixing what is not yours.
 - **resolved**: diagnostics that are gone.
 
+`--expect InvalidIconLibrary` belongs on every change that writes a theme's style sheet: the validator reports that error after any such write ([Studio lifecycle](studio.md)). New errors of an expected rule are listed under warnings as `expected error` and do not fail; every other new error still does. Use it only for a rule known to come with this kind of change, and name it in the report.
+
 Diagnostics are matched by element (`ownerKey`, else `ownerPath`), rule (`id`) and `detail`, never by count, so an old error replaced by a new one is caught.
 
-Exit code 2 means the input cannot be compared. That includes an `applyModelApiCode` response that stopped before its end (a guard, `COMPILED`, a crash): it is not a result to compare.
+Exit code 2 means the input cannot be compared. That includes an `applyModelApiCode` response, on either side, that stopped before its end (a guard, `COMPILED`, a crash) or that says both `DRYRUN` and a saved file: it is not a result to compare.
 
 Limits to keep in mind:
 

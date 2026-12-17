@@ -533,6 +533,8 @@ class LintTests(unittest.TestCase):
                                        + 'card.CreateEvent("PlayRequested");'), [])
         # a check in another stage is about another element
         self.assertEqual(len(lint(combine("eSpace => {\n" + create + "}", "eSpace => {\n" + create + require_name("play", "PlayButton") + "\n}"))), 1)
+        # a node is not checked: nobody has seen yet whether a taken node name comes back changed
+        self.assertEqual(self.problems('var announce = save.CreateNode<N.ITriggerNode>("AnnouncePlay");\n' + layout("save")), [])
         # the check must name this element
         self.assertEqual(len(self.problems(create + require_name("play", "StopButton"))), 1)
 
