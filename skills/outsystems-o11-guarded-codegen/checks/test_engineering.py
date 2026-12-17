@@ -156,6 +156,11 @@ class EvidenceTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "did not finish"):
                     compare(self.before, self.after)
 
+    def test_an_exception_without_a_message_is_not_called_a_crash(self):
+        self.messages("after", lambda found: None, exceptionMessage="", exceptionStackTrace="at Stage()", mutatedOmlPath="")
+        with self.assertRaisesRegex(ValueError, "exceptionStackTrace"):
+            compare(self.before, self.after)
+
     def test_a_baseline_must_be_a_run_that_finished(self):
         self.messages("before", lambda found: None, exceptionMessage="TrackCard already exists", mutatedOmlPath="")
         with self.assertRaisesRegex(ValueError, "before.*did not finish"):

@@ -50,7 +50,8 @@ def is_dry_run(folder, data):
         raise ValueError(f"{folder}/{MESSAGES} contradicts itself: a dry run saves nothing, yet it names a saved file")
     if stopped != "DRYRUN" and (stopped or not data.get("mutatedOmlPath")):
         raise ValueError(f"{folder}/{MESSAGES} is a run that did not finish: "
-                         + (str(stopped) or "empty message and nothing saved, so the runner crashed"))
+                         + (str(stopped) or ("the code threw without a message, see its exceptionStackTrace" if data.get("exceptionStackTrace")
+                                           else "empty message and nothing saved, so the runner crashed")))
     return stopped == "DRYRUN"
 
 

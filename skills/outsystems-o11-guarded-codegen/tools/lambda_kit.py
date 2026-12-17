@@ -197,6 +197,20 @@ def _refuse_present(var, what):
     )
 
 
+def _joins(old, new):
+    """Whether putting `new` where `old` stood would leave a rule or declaration open, or join it to its neighbour."""
+    def depths(css):
+        depth, lowest = 0, 0
+        for char in re.sub(r"\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'", "", css, flags=re.S):
+            depth += {"{": 1, "}": -1}.get(char, 0)
+            lowest = min(lowest, depth)
+        return depth, lowest
+    old, new = old.strip(), new.strip()
+    return (old[0] in "{}" or depths(old) != depths(new) or depths(old)[1] < 0
+            or bool(new) and (old[-1] in ";}" and new[-1] not in ";}" or old[0] == ";" and new[0] != ";")
+            or not new and len(old) > 1 and old[0] == old[-1] == ";")
+
+
 def _checked_swaps(swaps, append):
     """The swaps and the appended text with \\n line ends; ValueError when they are ambiguous."""
     swaps = [(old.replace("\r", ""), new.replace("\r", ""), count) for old, new, count in swaps]
@@ -208,6 +222,9 @@ def _checked_swaps(swaps, append):
     for index, (old, new, count) in enumerate(swaps):
         if not old.strip() or "/*" in old:
             raise ValueError("the text to swap must be CSS with no comment in it, and not empty")
+        if _joins(old, new):
+            raise ValueError(f"swapping {old!r} for {new!r} would join or leave open what is next to it: "
+                             "give whole rules or declarations, with the same {, } and ; at the ends of both")
         if type(count) is not int or count < 1:
             raise ValueError(f"the count of {old!r} must be a whole number from 1")
         if any(_places(other, old) for at, (other, _, _) in enumerate(swaps) if at != index):
@@ -320,7 +337,8 @@ def append_once(target, text, what):
     """C# statements that add `text` (a CSS rule, say) to the end of a text property, once.
 
     `target` is a C# lvalue such as `theme.StyleSheet`. Throws when the text is already
-    there, so a second run refuses instead of adding it twice. The comparison ignores line
+    there, so a second run refuses instead of adding it twice. "There" is plain text: a comment
+    or a longer selector that holds the same text counts too. The comparison ignores line
     endings, which a saved style sheet may not keep, and knows the text again right after the
     Theme Editor's part when it lost its first two characters there (from the vendor's notes).
 
@@ -441,15 +459,27 @@ def layout(action):
             lStack.Add(lLink.lTo);
         }}
     }}
+    // The body of each For Each, without what also follows the loop: a body may jump out of it.
+    var lBody = new Dictionary<{node}, List<{node}>>();
+    foreach (var lLoop in lOrder.OfType<{NODES}IForEachNode>()) {{
+        var lAfter = new HashSet<{node}>();
+        if (lLoop.Target != null) lAfter.Add(lLoop.Target);
+        foreach (var lPass in lOrder) {{
+            var lKnown = lAfter.Count;
+            foreach (var lHere in lOrder) if (lAfter.Contains(lHere))
+                foreach (var lLink in lNext[lHere]) if (!lBack.Contains((lHere, lLink.lTo))) lAfter.Add(lLink.lTo);
+            if (lAfter.Count == lKnown) break;
+        }}
+        lBody[lLoop] = lLoop.NodesWithinCycle.Where(lInner => lRow.ContainsKey(lInner) && !lAfter.Contains(lInner)).ToList();
+    }}
     // Push every node below all that lead to it, until nothing moves. Loop-backs do not count.
     foreach (var lPass in lOrder) {{
         var lMoved = false;
         foreach (var lHere in lOrder) foreach (var lLink in lNext[lHere]) {{
             if (lBack.Contains((lHere, lLink.lTo))) continue;
             var lLeast = lLink.lKind == 2 ? lRow[lHere] : lRow[lHere] + 1;
-            if (lLink.lKind == 0 && lHere is {NODES}IForEachNode lLoop)
-                foreach (var lInner in lLoop.NodesWithinCycle)
-                    if (lRow.ContainsKey(lInner)) lLeast = Math.Max(lLeast, lRow[lInner] + 1);
+            if (lLink.lKind == 0 && lBody.ContainsKey(lHere))
+                foreach (var lInner in lBody[lHere]) lLeast = Math.Max(lLeast, lRow[lInner] + 1);
             if (lRow[lLink.lTo] >= lLeast) continue;
             lRow[lLink.lTo] = lLeast;
             lMoved = true;
@@ -503,7 +533,8 @@ def dry_run(lambda_code):
 
 
 # Everything that is not code: comments, then strings of every kind, then a character.
-_NOT_CODE = re.compile(r"""//[^\n]*|/\*.*?(?:\*/|\Z)|\$?@\$?"(?:[^"]|"")*"|\$?"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\[^\n])[^'\n]*'""", re.S)
+_HOLE = r'\{(?:[^{}"]|"(?:[^"\\\n]|\\.)*")*\}'  # the {...} of an interpolated string, which is code
+_NOT_CODE = re.compile(r"""//[^\n]*|/\*.*?(?:\*/|\Z)|\$"(?:[^"\\{\n]|\\.|\{\{|""" + _HOLE + r""")*"|\$?@\$?"(?:[^"]|"")*"|\$?"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\[^\n])[^'\n]*'""", re.S)
 _VALUES = re.compile(r"Create\w*(?:Parameter|Variable|Attribute)")
 _UNNAMED = {"CreateInputParameter", "CreateOutputParameter", "CreateLocalVariable", "CreateWidget", "CreateBlock",
             "CreateScreen", "CreateScreenAction", "CreateClientAction"}
@@ -528,15 +559,15 @@ _BANNED = ((r"(?<![\w.])eSpace\.Save\(", "eSpace.Save(", "the host saves; the la
                                               "write .NET types with no namespace, e.g. Dictionary, StringComparison"))
 # What Studio's check rejects from MCP contract 6 on. Found by shape, not by compiling: Studio has the last word.
 _STATEMENTS = re.compile(r"(?<![\w.@])(?:for|while|do|try|using|lock|goto|unsafe|fixed|stackalloc|yield|await|dynamic)\b")
-_STORED = re.compile(r"(?<![\w.])(?:Action|Func|Predicate|Comparison)<|(?<==)(?:\([^()]*\)|\w+)=>")
+_STORED = re.compile(r"(?<![\w.])(?:Action|Func|Predicate|Comparison)<|(?<=[^=!<>]=)(?:\([^()]*\)|\w+)=>")
 _BARE_CALL = re.compile(r"(new )?(?<![\w.])([A-Za-z_]\w*)(?:<[\w.,\[\]?<> ]*>)?\(")
 _STATIC_CALL = re.compile(r"(?<![\w.])([A-Z]\w*|string|int|long|decimal|double|bool|char|object)\.(\w+)(?:<[^<>()]*>)?\(")
 _KEYWORDS = {"if", "foreach", "switch", "typeof", "return", "in", "is", "and", "or", "not", "when", "var", "out", "ref", "new",
-             "case", "throw", "else", "default", "for", "while", "catch", "using", "lock", "fixed", "await"}
+             "where", "select", "orderby", "by", "on", "let", "case", "throw", "else", "default", "for", "while", "catch", "using", "lock", "fixed", "await"}
 _STATIC_ALLOWED = {"string.Join", "string.IsNullOrEmpty", "String.Join", "String.IsNullOrEmpty", "Math.Min", "Math.Max",
                    "Enumerable.Empty", "ExpressionDefinition.Parse"}
 _OTHER_SHAPES = ((r"\bnew\{", "an anonymous type"), (r"\bnew [\w.<>,]+\[(?!0?\])", "an array with a size"),
-                 (r"\.(?:Aggregate|GetInterfaces|GetMethods?|GetProperties|GetMembers?)\(", "Aggregate() or reflection"))
+                 (r"\.(?:Aggregate|GetInterfaces|GetMethods?|GetProperty|GetProperties|GetMembers?)\(", "Aggregate() or reflection"))
 
 
 def _squeezed(lambda_code):
@@ -548,7 +579,8 @@ def _squeezed(lambda_code):
             return " "
         if found[0] not in texts:
             texts.append(found[0])
-        return f'"{texts.index(found[0])}"'
+        holes = re.findall(r"\{\{|" + _HOLE, found[0]) if found[0].startswith("$") else []
+        return f'"{texts.index(found[0])}"' + "".join(f"+({_NOT_CODE.sub(number, hole[1:-1])})" for hole in holes if hole != "{{")
     code = " ".join(_NOT_CODE.sub(number, lambda_code).split())
     return re.sub(r" ?([^\w ]) ?", r"\1", code), texts
 
@@ -559,7 +591,7 @@ def _stages(code):
     Each stage is its own C# scope and may reuse another's variable names, so the rules that
     go by variable name are checked one stage at a time.
     """
-    inner = code[code.index("{") + 1:-1] if code.startswith("eSpace=>{") else code
+    inner = re.sub(r'throw new Exception\("\d+"\);$', "", code[code.index("{") + 1:-1]) if code.startswith(("eSpace=>{", "{{")) else code
     stages, depth, start = [], 0, 0
     for at, char in enumerate(inner):
         if char == "{":
@@ -569,7 +601,8 @@ def _stages(code):
         elif char == "}":
             depth -= 1
             if depth == 0:
-                stages.append(inner[start:at + 1])
+                part = inner[start:at + 1]
+                stages += _stages(part) if part.startswith("{{") else [part]
         elif depth == 0:
             return [code]
     return stages or [code]
@@ -591,14 +624,28 @@ def _returns_early(code):
     return False
 
 
+def _enclosed(code, at):
+    """The code from `at` up to the bracket that closes what surrounds it."""
+    depth = 0
+    for end in range(at, len(code)):
+        depth += {"(": 1, ")": -1}.get(code[end], 0)
+        if depth < 0:
+            return code[at:end]
+    return code[at:]
+
+
 def _meaning(expression, stage, at, depth=6):
     """`expression` with the variables set before position `at` written out, so two names for one thing compare equal."""
     if not depth:
         return expression
 
     def value(found):
-        sets = [one for one in re.finditer(rf"(?<![\w.]){found[0]}=(?![=>])([^;]*);", stage[:at])]
-        return _meaning(sets[-1][1], stage, sets[-1].start(), depth - 1) if sets else found[0]
+        sets = [(one.start(), one[1]) for one in re.finditer(rf"(?<![\w.]){found[0]}=(?![=>])([^;]*);", stage[:at])]
+        sets += [(one.start(), _enclosed(stage, one.end())) for one in re.finditer(rf"\bforeach\([\w.<>]+ {found[0]} in\b", stage[:at])]
+        if not sets:
+            return found[0]
+        start, source = max(sets)
+        return _meaning(source, stage, start, depth - 1)
     text = re.sub(r'(?<![\w."])[A-Za-z_]\w*', value, expression)
     for parameter in set(re.findall(r"(\w+)=>", text)):
         text = re.sub(rf"\b{parameter}\b", "_", text)
@@ -624,9 +671,19 @@ def _contract_6(code):
     return list(dict.fromkeys(found))
 
 
+def _refusals(stage):
+    """(position, condition) of every `if` that throws."""
+    tests = ((test.start(), _enclosed(stage, test.end())) for test in re.finditer(r"\bif\(", stage))
+    return [(at, test) for at, test in tests if re.match(r"\)\{?throw\b", stage[at + 3 + len(test):])]
+
+
 def _name_problems(stage, texts):
     """Names that say nothing, and names nobody checked are free, in one stage."""
     problems = []
+    refusals = _refusals(stage)
+    # Conditions that throw when something exists, with the variables in them written out.
+    exists = [(at, test) for at, test in ((at, _meaning(test, stage, at)) for at, test in refusals)
+              if re.search(r"\.Any\(|!=null|>0", test) and not re.search(r"!(?!=)|==null|==0", test)]
     own = set()  # variables that hold something this stage created in a scope of its own
     for created in _CREATED.finditer(stage):
         method, argument, closed = created[2], created[3], created[4]
@@ -635,7 +692,9 @@ def _name_problems(stage, texts):
         inside = bool(owner) and owner[1] in own
         if target:
             own.discard(target)
-            if inside or _SCOPES.fullmatch(method):
+            # `card = find ?? create` and `if (card == null) card = create` may hold an old element.
+            others = [one for one in re.findall(rf"(?<![\w.]){target}=(?![=>])([^;]*);", stage[:created.start()]) if ".Create" not in one]
+            if (inside or _SCOPES.fullmatch(method)) and not others and "?" not in re.split(r"[;{}]", stage[:created.start()])[-1]:
                 own.add(target)
         if argument is None:
             if closed and method in _UNNAMED:
@@ -649,8 +708,10 @@ def _name_problems(stage, texts):
         if wrong:
             problems.append(wrong)
             continue
-        free = re.search(rf"\.Any\([^;]*\.Name=={literal[0]}\)\)\{{?throw", stage[:created.start()])
-        tested = target and re.search(rf"(?<![\w.]){target}\.Name!=(?:{literal[0]}|{re.escape(argument)})\)", stage[created.end():])
+        free = any(at < created.start() and f".Name=={literal[0]}" in test for at, test in exists)
+        tested = target and any(at > created.start() and re.search(
+            rf"(?<![\w.]){target}\.Name!=(?:{literal[0]}|{re.escape(argument)})(?!\w)|(?:{literal[0]}|(?<![\w.]){re.escape(argument)})!={target}\.Name\b", test)
+            for at, test in refusals)
         if method != "CreateNode" and not inside and not free and not tested:
             problems.append(f"Nothing checks that the name {name} is free. A taken name does not fail: the model adds {name[1:-1]}2, "
                             "so a second run would duplicate it. Put require_name(variable, name) right after it.")
@@ -691,8 +752,8 @@ def lint(lambda_code, allow_custom_code=False, keep_layout=(), allow_inline_styl
     lifts the style check alone, for a value that depends on row data.
 
     It reads text, it does not compile. Clean means none of these shapes was found, not that the
-    lambda is right: it follows `var b = a;`, but not a name built at run time, nor one theme
-    reached by two different lookups.
+    lambda is right: it follows `var b = a;`, but not a name built at run time, one name used twice
+    inside something new, or one theme reached by a cast or by two different lookups.
     """
     problems = []
     if not lambda_code.startswith(HEAD) or not lambda_code.endswith("}"):

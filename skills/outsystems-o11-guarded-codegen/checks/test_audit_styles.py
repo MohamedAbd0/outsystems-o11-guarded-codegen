@@ -127,6 +127,9 @@ class AuditTests(StylesFolder):
                 ([("theme.Music", "html, .dark{--ink:#fff}.buy{color:#fff}")], ["--ink"]),
                 ([("theme.Music", ":root{--ink:#fff}"), ("block.Main.Card", ".buy{color:#fff}")], ["--ink"]),
                 ([("block.Main.Card", ":root{--ink:#fff}"), ("theme.Music", ".buy{color:#fff}")], []),
+                ([("theme.Music", ":root{--ink:#fff}.buy{color:#fff}:root{--ink:#000}")], []),
+                ([("theme.Music", ":root{--token-space: 4px}.buy{gap: 8px}")], []),  # BASE gives it 8px
+                ([("theme.Music", ".buy{--ink:#fff;color:#fff}:root{--ink:#000}")], ["--ink"]),
                 ([("theme.Night", ":root{--ink:#fff}"), ("theme.Music", ".buy{color:#fff}")], [])):
             with self.subTest(sheets=sheets):
                 self.assertEqual([literal["variables"] for literal in self.audit(*sheets)["literals"]], [offered])

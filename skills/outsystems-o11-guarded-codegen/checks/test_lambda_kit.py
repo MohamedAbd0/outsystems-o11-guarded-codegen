@@ -162,6 +162,12 @@ class AppendOnceTests(unittest.TestCase):
                 self.assertEqual(len(lint("eSpace => {\n" + "\n".join((first, second, one, two)) + "\n}")), problems)
         self.assertEqual(len(lint(combine("eSpace => {\n" + theme + one + "\n}", "eSpace => {\n" + look + two + "\n}"))), 1)
 
+    def test_lint_keeps_two_loops_over_different_blocks_apart(self):
+        def loop(source):
+            return f"foreach (var block in {source}.Nodes.OfType<X.IMobileBlock>()) {{\n{append_once('block.StyleSheet', '.a{}', 'a')}\n}}\n"
+        self.assertEqual(lint("eSpace => {\n" + loop("first") + loop("second") + "}"), [])
+        self.assertEqual(len(lint("eSpace => {\n" + loop("first") + loop("first") + "}")), 1)
+
     def test_lint_reports_a_style_sheet_added_to_in_place(self):
         problems = lint('eSpace => {\ntheme.StyleSheet += ".a{}";\n}')
         self.assertEqual(len(problems), 1)
@@ -199,7 +205,6 @@ class ReplaceEachTests(unittest.TestCase):
         (".a{color: #fff} .b{color: #fff}", INK, {}),
         (SHEET + "\n" + ROOT, INK, {"append": ROOT}),
         (PART + ".a{gap: 0}", [("--color-primary: #fff", "--color-primary: #000", 1)], {"whole_sheet": True}),
-        (".a{color: red}", [("}", "", 2)], {"whole_sheet": True}),
         (PART + ROOT[2:] + SHEET[len(PART + PART):], INK, {"append": ROOT}),
     )
 
@@ -240,6 +245,17 @@ class ReplaceEachTests(unittest.TestCase):
                 ("theme.StyleSheet", [good, ("color: blue", "color: red", 1)], "")):
             with self.subTest(swaps=swaps, append=append), self.assertRaises(ValueError):
                 replace_each(target, swaps, "x", append=append)
+
+    def test_rejects_a_swap_that_would_join_its_neighbours(self):
+        for old, new in (("color: red;", "color: blue"), (";color: red;", ""), (";color: red", "color: blue"), (".a{color: red}", ".a{color: blue"),
+                         ("{display:none}", ""), ("color: red}", ""), (".a{color: red", ""), ("color: red}.b{gap: 0", "gap: 0"),
+                         (".a{color: red}", ".a{color: blue} .b")):
+            with self.subTest(old=old, new=new), self.assertRaises(ValueError):
+                replace_each("theme.StyleSheet", [(old, new, 1)], "x", whole_sheet=True)
+        for old, new in ((";color: red", ""), ("color: red;", ""), ("color: red;", "color: blue;"), ('content: "}"', 'content: "{"'),
+                         (".a{color: red}", ""), (".a{color: red}", ".a{color: blue}"), (".a{color: red", ".a{color: blue")):
+            with self.subTest(old=old, new=new):
+                replace_each("theme.StyleSheet", [(old, new, 1)], "x", whole_sheet=True)
 
     def test_writes_the_sheet_once_after_every_check(self):
         code = replace_each("theme.StyleSheet", self.INK, "ink", append=self.ROOT)
@@ -413,6 +429,14 @@ Console.Write("\\n"); }""")
         self.assertEqual(len(set(chained.values())), len(chained))
         self.assertEqual(chained["end"], (0, 81))
 
+    @unittest.skipUnless(HAS_MONO, "needs csc and mono")
+    def test_a_loop_that_is_left_from_its_body_stays_compact(self):
+        flow = {"start": ("Start", {"Target": "each"}), "store": ("Action", {"Target": "end"}), "end": ("Action", {}),
+                "each": ("ForEach", {"CycleTarget": "found", "Target": "store", "NodesWithinCycle": ("found", "keep", "store", "end")}),
+                "found": ("If", {"TrueTarget": "keep", "FalseTarget": "each"}), "keep": ("Action", {"Target": "store"})}
+        cells, = self.cells(flow)
+        self.assertEqual([cells[name][1] for name in ("found", "keep", "store", "end")], [1, 2, 3, 4])
+
     def test_layout_only_moves_nodes(self):
         code = layout("save")
         self.assertEqual(code.count("{"), code.count("}"))
@@ -538,6 +562,29 @@ class LintTests(unittest.TestCase):
         # the check must name this element
         self.assertEqual(len(self.problems(create + require_name("play", "StopButton"))), 1)
 
+    def test_a_block_that_may_be_an_old_one_is_not_a_new_scope(self):
+        found = 'flow.Nodes.OfType<X.IMobileBlock>().SingleOrDefault(one => one.Name == "TrackCard")'
+        rest = "\n" + require_name("card", "TrackCard") + '\nvar play = card.CreateWidget<X.IButton>("PlayButton");'
+        for reuse in (f'var card = {found};\nif (card == null) card = flow.CreateBlock("TrackCard");',
+                      f'var card = {found} ?? flow.CreateBlock("TrackCard");'):
+            with self.subTest(reuse=reuse):
+                problems = self.problems(reuse + rest)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("PlayButton2", problems[0])
+
+    def test_what_counts_as_checking_a_name(self):
+        create = 'var play = host.CreateWidget<X.IButton>("PlayButton");\n'
+        there = 'host.Widgets.Any(k => k.Name == "PlayButton")'
+        stop = ' throw new Exception("x");\n'
+        for guard in (f"if ({there})", f'if ({there} || host.Widgets.Any(k => k.Name == "StopButton"))', f"var taken = {there};\nif (taken)",
+                      'if (host.Widgets.FirstOrDefault(k => k.Name == "PlayButton") != null)', 'if (host.Widgets.Count(k => k.Name == "PlayButton") > 0)'):
+            with self.subTest(guard=guard):
+                self.assertEqual(self.problems(guard + stop + create), [])
+        self.assertEqual(self.problems(create + 'if ("PlayButton" != play.Name) {' + stop + "}"), [])
+        for useless in (f"if (!{there})" + stop + create, f"if ({there}) count++;\n" + create, create + 'if (play.Name != "PlayButton") count++;'):
+            with self.subTest(useless=useless):
+                self.assertEqual(len(self.problems(useless)), 1)
+
     def test_custom_code_is_reported_unless_allowed(self):
         for bad in ("var js = act.CreateNode<N.IJavaScriptNode>();\n" + layout("act"),
                     CARD + 'var html = card.CreateWidget<X.IAdvancedHtml>("RawMarkup");',
@@ -579,6 +626,8 @@ class LintTests(unittest.TestCase):
         self.assertEqual(lint(good), [])
         self.assertEqual(lint(combine(good, good)), [])
         self.assertEqual(len(lint(combine(good, bad, good))), 2)  # same variable names, separate scopes
+        self.assertEqual(len(lint(combine(good, combine(good, bad)))), 2)
+        self.assertEqual(len(lint(dry_run(combine(good, bad)))), 2)
 
     def test_host_contract(self):
         self.assertTrue(lint("eSpace => {\n}\n"))  # trailing newline
@@ -597,7 +646,8 @@ class LintTests(unittest.TestCase):
                     "var twice = new Func<int, int>(x => x);", "int Twice(int x) { return x + x; }", "int Twice(int x) => x + x;",
                     'var text = string.Format("{0}", 1);', "if (string.IsNullOrWhiteSpace(text)) count++;", "var all = Enumerable.Range(0, 3);",
                     'var count = int.Parse("3");', "var name = nameof(card);", "var pair = new { A = 1 };", "var row = new int[3];",
-                    "var parts = card.GetType().GetInterfaces();"):
+                    "var parts = card.GetType().GetInterfaces();", 'var part = card.GetType().GetProperty("Name");',
+                    'var text = $"{string.Format("a")}";', 'var text = $"{{x}} {count} {Enumerable.Range(0, 3).Count()}";'):
             with self.subTest(bad=bad):
                 problems = self.problems(bad)
                 self.assertEqual(len(problems), 1, problems)
@@ -605,7 +655,9 @@ class LintTests(unittest.TestCase):
         for fine in ("foreach (var one in all) { if (one == null) continue; else break; }", "var names = new[] { 1, 2 };",
                      "var pair = (A: 1, B: 2);", 'var text = string.Join(", ", all.Select(one => one.Name));', "var most = Math.Max(1, Math.Min(2, 3));",
                      'if (node.Action == action) { count++; } else if (count > 1) { count = 0; }', "var list = new List<int>();",
-                     '// for (;;) while try\nvar text = "while (true) string.Format(";', "var name = card.GetType().Name;"):
+                     '// for (;;) while try\nvar text = "while (true) string.Format(";', "var name = card.GetType().Name;",
+                     'var all = (from f in eSpace.MobileFlows where (f.Name == "a") orderby (f.Name) select (f.Name)).ToList();',
+                     'var text = count switch { var v when v == lim => "a", _ => "b" };', 'var text = $"{{while (x)}} {count:0.0} {card.Name}";'):
             with self.subTest(fine=fine):
                 self.assertEqual(self.problems(fine), [])
 

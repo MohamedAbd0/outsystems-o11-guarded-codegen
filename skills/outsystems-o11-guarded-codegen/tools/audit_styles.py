@@ -219,14 +219,15 @@ def audit(folder, base=None, exceptions=None):
                 defined.setdefault(name, []).append((owner, selector, _normal(value)))
 
     def offered(value, found):
-        """The variables that hold `value` and can be read at every one of these places."""
+        """The variables that hold `value` at every one of these places: the last definition that reaches it counts."""
         def reads(place, owner, selector):
-            if (owner, selector) == (place["owner"], place["selector"]):
-                return True
             shared = owner in (None, place["owner"]) or (owner.startswith("theme.") and not place["owner"].startswith("theme."))
             return shared and bool({":root", "html"} & {part.strip() for part in selector.split(",")})
-        return sorted(name for name, given in defined.items() if all(
-            any(held == value and reads(place, owner, selector) for owner, selector, held in given) for place in found))
+
+        def holds(given, place):
+            own = [held for owner, selector, held in given if (owner, selector) == (place["owner"], place["selector"])]
+            return (own or [held for owner, selector, held in given if reads(place, owner, selector)] or [None])[-1]
+        return sorted(name for name, given in defined.items() if all(holds(given, place) == value for place in found))
 
     if base is not None:
         define(None, _read_css("the base style sheet", Path(base).read_bytes().decode("utf-8-sig")))
