@@ -10,7 +10,7 @@ The server changes between Service Studio releases, and the vendor numbers those
 - From contract 6 the response carries `exceptionStackTrace` when the code threw.
 - From contract 6 Studio spreads out new nodes that overlap before it saves. It only separates them, so `layout()` is still needed for a tree.
 
-The *(checked)* statements in these guides were run on an older server: it lists `listApps`, has the edit-session tools and has no `getReferrers`.
+The *(checked)* statements in these guides were run on older servers, the newest of them contract 2. That one accepts `while` and stored lambdas, so a lambda that runs there can still be refused by contract 6: `lint` is what tells you.
 
 Sections 1 to 4 were run while this skill was written. Sections 5 to 7 follow the tool contract and the vendor reference: a real apply, merge and publish was not run again for it.
 

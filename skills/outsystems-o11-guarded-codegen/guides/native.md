@@ -78,7 +78,7 @@ Decide who owns each piece of state before generating. The block owns what only 
 - Pass the name when creating: `CreateWidget<...IButton>("PlayButton")`. An unnamed widget shows up in Studio as `Button`, `Button2`, …
 - `CreateNode<T>("Name")` names call and trigger nodes. For If and Assign nodes the argument is ignored *(checked)*: set `.Label`.
 - Names are identities. Tests, expressions and other modules refer to them, so a second run of the generator must produce the same names. Never build a name from a counter or a position.
-- Creating something whose name is taken does not fail: the API silently returns `TrackCard2` *(checked)*. Look for the name first and throw. Widget names are shared across widget types: a second `PlayButton`, even a Container, comes back as `PlayButton2` *(checked)*, so comparing the returned `.Name` with the one you asked for catches it too: that is `require_name(var, name)`.
+- Creating something whose name is taken does not fail: the API silently returns `TrackCard2` *(checked)*. Look for the name first and throw. Widget names are shared across widget types: a second `PlayButton`, even a Container, comes back as `PlayButton2` *(checked)*, and so does a second call node of one name in an action *(checked)*, so comparing the returned `.Name` with the one you asked for catches it too: that is `require_name(var, name)`.
 
 ## 4. Widget trees
 

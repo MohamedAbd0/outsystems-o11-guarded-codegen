@@ -557,8 +557,12 @@ class LintTests(unittest.TestCase):
                                        + 'card.CreateEvent("PlayRequested");'), [])
         # a check in another stage is about another element
         self.assertEqual(len(lint(combine("eSpace => {\n" + create + "}", "eSpace => {\n" + create + require_name("play", "PlayButton") + "\n}"))), 1)
-        # a node is not checked: nobody has seen yet whether a taken node name comes back changed
-        self.assertEqual(self.problems('var announce = save.CreateNode<N.ITriggerNode>("AnnouncePlay");\n' + layout("save")), [])
+        # a taken node name comes back changed too; If and Assign nodes ignore the name
+        announce = 'var announce = save.CreateNode<N.ITriggerNode>("AnnouncePlay");\n'
+        self.assertEqual(len(self.problems(announce + layout("save"))), 1)
+        self.assertEqual(self.problems(announce + require_name("announce", "AnnouncePlay") + "\n" + layout("save")), [])
+        for ignored in ("N.IIfNode", "IAssignNode"):
+            self.assertEqual(self.problems(f'var check = save.CreateNode<{ignored}>("WasPlaying");\ncheck.Label = "WasPlaying";\n' + layout("save")), [])
         # the check must name this element
         self.assertEqual(len(self.problems(create + require_name("play", "StopButton"))), 1)
 

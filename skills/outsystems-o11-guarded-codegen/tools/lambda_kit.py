@@ -712,7 +712,7 @@ def _name_problems(stage, texts):
         tested = target and any(at > created.start() and re.search(
             rf"(?<![\w.]){target}\.Name!=(?:{literal[0]}|{re.escape(argument)})(?!\w)|(?:{literal[0]}|(?<![\w.]){re.escape(argument)})!={target}\.Name\b", test)
             for at, test in refusals)
-        if method != "CreateNode" and not inside and not free and not tested:
+        if not re.search(r"\bI(?:If|Assign)Node>", created[0]) and not inside and not free and not tested:
             problems.append(f"Nothing checks that the name {name} is free. A taken name does not fail: the model adds {name[1:-1]}2, "
                             "so a second run would duplicate it. Put require_name(variable, name) right after it.")
     for renamed in _RENAMED.finditer(stage):
