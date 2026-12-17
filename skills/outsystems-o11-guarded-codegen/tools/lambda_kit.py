@@ -10,7 +10,8 @@ Nothing here talks to Studio: every function returns text.
     find(var, source, name, what) C# lookup of exactly one element by name, with a clear error
     require_unset(expr, what)     C# guard: an expression is still empty
     require_resolved(expr, what)  C# check: an expression parsed and resolved after you set it
-    replace_once(target, old, new, what)  C# swap of a unique marker in a style sheet
+    require_name(var, name)       C# check: a new element got the name you asked for
+    replace_once(target, old, new, what)  C# swap or removal of one whole CSS rule
     replace_each(target, swaps, what)     C# swap of repeated CSS declarations, each with its exact count
     replaced(sheet, swaps)                the same swap in Python, on a saved style sheet
     append_once(target, text, what)       C# that adds text (a CSS rule) unless it is already there
@@ -27,6 +28,7 @@ Command line, for a lambda already saved to a file (FILE may be - for stdin):
     python3 lambda_kit.py compile-check patch.cs > patch.compile.cs
     python3 lambda_kit.py dry-run patch.cs > patch.dryrun.cs
 """
+import argparse
 import json
 import re
 import sys
@@ -126,29 +128,24 @@ def require_resolved(expression, what):
     )
 
 
-def replace_once(target, old, new, what):
-    """C# statements that swap a unique text marker inside a style sheet (or other text) property.
+def require_name(var, name):
+    """C# check to place right after creating an element on something that already existed: throw if the name was taken.
 
-    `target` is a C# lvalue such as `theme.StyleSheet`. Throws when the marker is missing
-    (already patched or edited by hand) or not unique. Write a theme's style sheet once per
-    lambda: see append_once.
+    Creating a taken name does not fail by itself: the model hands back PlayButton2.
     """
-    if not isinstance(target, str) or not _LVALUE.fullmatch(target):
-        raise ValueError("target must be a dotted C# lvalue such as theme.StyleSheet")
-    if not old:
-        raise ValueError("the marker must not be empty")
-    if old in new:
-        raise ValueError("the replacement contains the marker, so a second run would not be detected")
-    return (
-        "{\n"
-        f"    var rText = {target} ?? \"\";\n"
-        f"    var rMarker = {cs(old)};\n"
-        "    var rAt = rText.IndexOf(rMarker, StringComparison.Ordinal);\n"
-        "    if (rAt < 0 || rText.IndexOf(rMarker, rAt + 1, StringComparison.Ordinal) >= 0)\n"
-        f"        throw new Exception({cs('Marker missing or not unique: ' + what)});\n"
-        f"    {target} = rText.Substring(0, rAt) + {cs(new)} + rText.Substring(rAt + rMarker.Length);\n"
-        "}"
-    )
+    return (f"if ({_variable(var)}.Name != {cs(name)}) throw new Exception("
+            f"{cs(f'{name} is already taken: got ')} + {var}.Name);")
+
+
+def replace_once(target, old, new, what):
+    """C# statements that swap one whole rule, or whole declarations, that occur exactly once in a style sheet.
+
+    `old` must be whole: `.badge{display: none}` is refused where the sheet says
+    `.card .badge{display: none}`, because removing it would leave `.card` to join the next rule.
+    Throws when it is missing (already patched or edited by hand) or not unique. It is
+    replace_each with one swap. Write a theme's style sheet once per lambda: see append_once.
+    """
+    return replace_each(target, [(old, new, 1)], what, whole_sheet=True)
 
 
 def theme_editor_end(sheet):
@@ -161,14 +158,18 @@ def theme_editor_end(sheet):
 
 
 def _places(css, old):
-    """Positions of `old` where it is whole declarations, so `color: #fff` skips `background-color: #fff`."""
-    found, at = [], css.find(old)
-    while at >= 0:
+    """Positions of `old` where it is whole rules or declarations, so `color: #fff` skips `background-color: #fff`.
+
+    Comments count as blanks, so a commented-out rule is never a place.
+    """
+    css = re.sub(r"/\*.*?(?:\*/|\Z)", lambda comment: " " * len(comment[0]), css, flags=re.S)
+    found, at = [], 0
+    for piece in css.split(old)[:-1]:
+        at += len(piece)
         before, after = css[:at].rstrip(), css[at + len(old):].lstrip()
-        whole = (not before or before[-1] in "{};/") and (not after or after[0] in ";}")
-        if whole:
+        if (not before or before[-1] in "{};" or old[0] in "{};") and (not after or after[0] in ";}" or old[-1] in ";}"):
             found.append(at)
-        at = css.find(old, at + (len(old) if whole else 1))
+        at += len(old)
     return found
 
 
@@ -205,8 +206,8 @@ def _checked_swaps(swaps, append):
     if append and len(append) < 3:
         raise ValueError("the text to add needs at least 3 characters")
     for index, (old, new, count) in enumerate(swaps):
-        if not old.strip():
-            raise ValueError("the text to swap must not be empty")
+        if not old.strip() or "/*" in old:
+            raise ValueError("the text to swap must be CSS with no comment in it, and not empty")
         if type(count) is not int or count < 1:
             raise ValueError(f"the count of {old!r} must be a whole number from 1")
         if any(_places(other, old) for at, (other, _, _) in enumerate(swaps) if at != index):
@@ -222,7 +223,7 @@ def replaced(sheet, swaps, append="", whole_sheet=False):
     Compare it with the sheet you read back after the merge.
     """
     swaps, append = _checked_swaps(swaps, append)
-    start = 0 if whole_sheet else theme_editor_end(sheet)
+    start = theme_editor_end(sheet)
     if not whole_sheet and not start:
         raise ValueError("no Theme Editor part in the style sheet")
     rest = sheet[start:]
@@ -243,61 +244,76 @@ def replace_each(target, swaps, what, append="", whole_sheet=False):
     """C# statements that swap repeated CSS declarations in one style sheet, in a single write.
 
     `swaps` is a list of (old, new, count). `old` is whole declarations, such as
-    `color: #fff`, or one named by its selector, such as `.track-card{color: #fff`. Every
-    count must match exactly, or it throws before it writes. `append` is added at the end as
-    in append_once, for the variables the swaps use.
+    `color: #fff`, one named by its selector, such as `.track-card{color: #fff`, or a whole
+    rule. Every count must match exactly, or it throws before it writes. `append` is added at
+    the end as in append_once, for the variables the swaps use.
 
     Only the CSS after the part Studio generates from the Theme Editor is changed, and that
     part must be there; `whole_sheet=True` is for a block, a screen, or a theme without it.
-    The changed part is written with \\n line ends, because a real theme mixed both kinds.
+    Comments are left alone. The changed part is written with \\n line ends, because a real
+    theme mixed both kinds.
 
     Do not put it in a lambda with another edit of the same sheet: see append_once.
     """
     if not isinstance(target, str) or not _LVALUE.fullmatch(target):
         raise ValueError("target must be a dotted C# lvalue such as theme.StyleSheet")
     swaps, append = _checked_swaps(swaps, append)
-    olds, news = (", ".join(cs(swap[part]) for swap in swaps) for part in (0, 1))
-    start = "    var eFrom = 0;\n" if whole_sheet else (
-        f"    var eFrom = eText.LastIndexOf({cs(THEME_EDITOR_MARK)}, StringComparison.Ordinal);\n"
-        "    eFrom = eFrom < 0 ? 0 : eText.IndexOf(\"}\", eFrom, StringComparison.Ordinal) + 1;\n"
+    data = ", ".join(f"({cs(old)}, {cs(new)}, {count})" for old, new, count in swaps)
+    generated = "" if whole_sheet else (
         f"    if (eFrom == 0) throw new Exception({cs('No Theme Editor part in the style sheet: ' + what)});\n")
     added = "" if not append else (
         f"    var eNew = {cs(append)};\n"
         + _refuse_present("e", what) +
         "    eRest = eRest.TrimEnd() + \"\\n\" + eNew + \"\\n\";\n")
-    return (
-        "{\n"
-        f"    var eText = {target} ?? \"\";\n"
-        + start +
-        "    var eRest = eText.Substring(eFrom).Replace(\"\\r\", \"\");\n"
-        f"    var eOlds = new[] {{ {olds} }};\n"
-        f"    var eNews = new[] {{ {news} }};\n"
-        f"    var eCounts = new[] {{ {', '.join(str(count) for _, _, count in swaps)} }};\n"
-        "    for (var eSwap = 0; eSwap < eOlds.Length; eSwap++)\n"
-        "    {\n"
-        "        var eOld = eOlds[eSwap];\n"
-        "        var eSeen = 0;\n"
-        "        var eAt = eRest.IndexOf(eOld, StringComparison.Ordinal);\n"
-        "        while (eAt >= 0)\n"
-        "        {\n"
-        "            var eBefore = eRest.Substring(0, eAt).TrimEnd();\n"
-        "            var eAfter = eRest.Substring(eAt + eOld.Length).TrimStart();\n"
-        "            var eWhole = (eBefore.Length == 0 || \"{};/\".IndexOf(eBefore[eBefore.Length - 1]) >= 0)\n"
-        "                && (eAfter.Length == 0 || \";}\".IndexOf(eAfter[0]) >= 0);\n"
-        "            if (eWhole)\n"
-        "            {\n"
-        "                eRest = eRest.Substring(0, eAt) + eNews[eSwap] + eRest.Substring(eAt + eOld.Length);\n"
-        "                eSeen++;\n"
-        "            }\n"
-        "            eAt = eRest.IndexOf(eOld, eAt + (eWhole ? eNews[eSwap].Length : 1), StringComparison.Ordinal);\n"
-        "        }\n"
-        "        if (eSeen != eCounts[eSwap])\n"
-        f"            throw new Exception(\"Expected \" + eCounts[eSwap] + \" of '\" + eOld + \"' (\" + {cs(what)} + \"), found \" + eSeen);\n"
-        "    }\n"
-        + added +
-        f"    {target} = eText.Substring(0, eFrom) + eRest;\n"
-        "}"
-    )
+    return f"""{{
+    var eText = {target} ?? "";
+    var eFrom = eText.LastIndexOf({cs(THEME_EDITOR_MARK)}, StringComparison.Ordinal);
+    eFrom = eFrom < 0 ? 0 : eText.IndexOf("}}", eFrom, StringComparison.Ordinal) + 1;
+{generated}    var eRest = eText.Substring(eFrom).Replace("\\r", "");
+    foreach (var (eOld, eNext, eCount) in new[] {{ {data} }})
+    {{
+        // The same text with its comments blanked out, so every position stays the same.
+        var eKeep = new List<char>();
+        var eInside = false;
+        var eLast = ' ';
+        foreach (var eChar in eRest)
+        {{
+            var eOpens = !eInside && eLast == '/' && eChar == '*';
+            var eCloses = eInside && eLast == '*' && eChar == '/';
+            if (eOpens) eKeep[eKeep.Count - 1] = ' ';
+            eKeep.Add(eInside || eOpens ? ' ' : eChar);
+            eInside = eOpens || (eInside && !eCloses);
+            eLast = eOpens || eCloses ? ' ' : eChar;
+        }}
+        var eCss = string.Join("", eKeep);
+        var ePieces = eCss.Split(new[] {{ eOld }}, StringSplitOptions.None);
+        var eLeft = ePieces.Length;
+        var eAt = 0;
+        var eDone = 0;
+        var eSeen = 0;
+        var eOut = "";
+        foreach (var ePiece in ePieces)
+        {{
+            eAt += ePiece.Length;
+            eLeft--;
+            if (eLeft == 0) break;
+            var eBefore = eCss.Substring(0, eAt).TrimEnd();
+            var eAfter = eCss.Substring(eAt + eOld.Length).TrimStart();
+            if ((eBefore.Length == 0 || "{{}};".IndexOf(eBefore[eBefore.Length - 1]) >= 0 || "{{}};".IndexOf(eOld[0]) >= 0)
+                && (eAfter.Length == 0 || ";}}".IndexOf(eAfter[0]) >= 0 || ";}}".IndexOf(eOld[eOld.Length - 1]) >= 0))
+            {{
+                eOut += eRest.Substring(eDone, eAt - eDone) + eNext;
+                eDone = eAt + eOld.Length;
+                eSeen++;
+            }}
+            eAt += eOld.Length;
+        }}
+        if (eSeen != eCount)
+            throw new Exception("Expected " + eCount + " of '" + eOld + "' (" + {cs(what)} + "), found " + eSeen);
+        eRest = eOut + eRest.Substring(eDone);
+    }}
+{added}    {target} = eText.Substring(0, eFrom) + eRest;
+}}"""
 
 
 def append_once(target, text, what):
@@ -360,60 +376,95 @@ def layout(action):
     Nodes that nothing leads to are left where they are.
     """
     _variable(action)
+    node = NODES + "IActionNode"
     return f"""{{
-    var lNodes = {action}.Nodes.OfType<{NODES}IActionNode>().ToList();
-    var lCol = new Dictionary<{NODES}IActionNode, int>();
-    var lRow = new Dictionary<{NODES}IActionNode, int>();
-    var lPath = new HashSet<{NODES}IActionNode>();
-    var lOrder = new List<{NODES}IActionNode>();
-    Action<{NODES}IActionNode, int, int> lVisit = null;
-    lVisit = (lNode, lC, lR) => {{
-        if (lNode == null || lPath.Contains(lNode)) return;
-        if (lRow.ContainsKey(lNode) && lRow[lNode] >= lR) return;
-        lRow[lNode] = lR;
-        if (!lCol.ContainsKey(lNode)) {{ lCol[lNode] = lC; lOrder.Add(lNode); }}
-        var lHere = lCol[lNode];
-        var lMark = lOrder.Count;
-        lPath.Add(lNode);
+    var lNodes = {action}.Nodes.OfType<{node}>().ToList();
+    // Where each node leads. lKind 0: straight on. 1: a column of its own. 2: the body of a For Each.
+    var lNext = new Dictionary<{node}, List<({node} lTo, int lKind)>>();
+    foreach (var lNode in lNodes) {{
+        var lOut = new List<({node} lTo, int lKind)>();
         if (lNode is {NODES}IForEachNode lEach) {{
-            lVisit(lEach.CycleTarget, lHere + 1, lR);
-            var lBelow = lR;
-            foreach (var lInner in lEach.NodesWithinCycle)
-                if (lRow.ContainsKey(lInner) && lRow[lInner] > lBelow) lBelow = lRow[lInner];
-            lVisit(lEach.Target, lHere, lBelow + 1);
+            if (lEach.CycleTarget != null) lOut.Add((lEach.CycleTarget, 2));
+            if (lEach.Target != null) lOut.Add((lEach.Target, 0));
+        }} else if (lNode is {NODES}IIfNode lIf) {{
+            if (lIf.TrueTarget != null) lOut.Add((lIf.TrueTarget, 0));
+            if (lIf.FalseTarget != null) lOut.Add((lIf.FalseTarget, 1));
+        }} else if (lNode is {NODES}ISwitchNode lSwitch) {{
+            if (lSwitch.OtherwiseTarget != null) lOut.Add((lSwitch.OtherwiseTarget, 0));
+            foreach (var lCase in lSwitch.Conditions) if (lCase.Target != null) lOut.Add((lCase.Target, 1));
         }} else {{
-            {NODES}IActionNode lMain = null;
-            var lSides = new List<{NODES}IActionNode>();
-            if (lNode is {NODES}IIfNode lIf) {{
-                lMain = lIf.TrueTarget;
-                lSides.Add(lIf.FalseTarget);
-            }} else if (lNode is {NODES}ISwitchNode lSwitch) {{
-                lMain = lSwitch.OtherwiseTarget;
-                foreach (var lCase in lSwitch.Conditions) lSides.Add(lCase.Target);
-            }} else {{
-                foreach (var lEdge in lNode.Connectors) {{
-                    if (lMain == null) lMain = lEdge.Target; else lSides.Add(lEdge.Target);
-                }}
-            }}
-            lVisit(lMain, lHere, lR + 1);
-            foreach (var lSide in lSides) {{
-                var lRight = lHere;
-                foreach (var lSeen in lOrder.Skip(lMark)) if (lCol[lSeen] > lRight) lRight = lCol[lSeen];
-                lVisit(lSide, lRight + 1, lR + 1);
-            }}
+            foreach (var lEdge in lNode.Connectors) if (lEdge.Target != null) lOut.Add((lEdge.Target, lOut.Count == 0 ? 0 : 1));
         }}
-        lPath.Remove(lNode);
-    }};
+        lNext[lNode] = lOut;
+    }}
+    var lCol = new Dictionary<{node}, int>();
+    var lRow = new Dictionary<{node}, int>();
+    var lMark = new Dictionary<{node}, int>();
+    var lTried = new Dictionary<{node}, int>();
+    var lOrder = new List<{node}>();
+    var lBack = new HashSet<({node}, {node})>();
     var lStart = lNodes.OfType<{NODES}IStartNode>().Single();
-    lVisit(lStart, 0, 0);
-    foreach (var lHandler in lNodes.OfType<{NODES}IExceptionHandlerNode>())
-        if (!lRow.ContainsKey(lHandler)) lVisit(lHandler, lCol.Values.Max() + 2, 0);
+    var lRoots = new List<{node}>();
+    lRoots.Add(lStart);
+    lRoots.AddRange(lNodes.OfType<{NODES}IExceptionHandlerNode>());
+    // The sandbox has no while loop and no recursion: one step per link and two per node is the most a walk can take.
+    var lSteps = lNodes.SelectMany(lNode => lNext[lNode].Select(lLink => 0).Concat(new[] {{ 0, 0 }})).ToList();
+    foreach (var lRoot in lRoots) {{
+        if (lCol.ContainsKey(lRoot)) continue;
+        lCol[lRoot] = lCol.Count == 0 ? 0 : lCol.Values.Max() + 2;
+        lRow[lRoot] = 0;
+        lTried[lRoot] = 0;
+        lOrder.Add(lRoot);
+        lMark[lRoot] = lOrder.Count;
+        var lStack = new List<{node}>();
+        lStack.Add(lRoot);
+        foreach (var lStep in lSteps) {{
+            if (lStack.Count == 0) break;
+            var lHere = lStack[lStack.Count - 1];
+            if (lTried[lHere] == lNext[lHere].Count) {{
+                lStack.RemoveAt(lStack.Count - 1);
+                continue;
+            }}
+            var lLink = lNext[lHere][lTried[lHere]];
+            lTried[lHere] = lTried[lHere] + 1;
+            if (lCol.ContainsKey(lLink.lTo)) {{
+                if (lStack.Contains(lLink.lTo)) lBack.Add((lHere, lLink.lTo));
+                continue;
+            }}
+            var lRight = lCol[lHere];
+            if (lLink.lKind == 1) foreach (var lSeen in lOrder.Skip(lMark[lHere])) lRight = Math.Max(lRight, lCol[lSeen]);
+            lCol[lLink.lTo] = lLink.lKind == 0 ? lRight : lRight + 1;
+            lRow[lLink.lTo] = 0;
+            lTried[lLink.lTo] = 0;
+            lOrder.Add(lLink.lTo);
+            lMark[lLink.lTo] = lOrder.Count;
+            lStack.Add(lLink.lTo);
+        }}
+    }}
+    // Push every node below all that lead to it, until nothing moves. Loop-backs do not count.
+    foreach (var lPass in lOrder) {{
+        var lMoved = false;
+        foreach (var lHere in lOrder) foreach (var lLink in lNext[lHere]) {{
+            if (lBack.Contains((lHere, lLink.lTo))) continue;
+            var lLeast = lLink.lKind == 2 ? lRow[lHere] : lRow[lHere] + 1;
+            if (lLink.lKind == 0 && lHere is {NODES}IForEachNode lLoop)
+                foreach (var lInner in lLoop.NodesWithinCycle)
+                    if (lRow.ContainsKey(lInner)) lLeast = Math.Max(lLeast, lRow[lInner] + 1);
+            if (lRow[lLink.lTo] >= lLeast) continue;
+            lRow[lLink.lTo] = lLeast;
+            lMoved = true;
+        }}
+        if (!lMoved) break;
+    }}
     var lTaken = new HashSet<string>();
-    foreach (var lPlaced in lRow.Keys.OrderBy(lItem => lRow[lItem]).ThenBy(lItem => lCol[lItem]).ToList())
-        while (!lTaken.Add(lCol[lPlaced] + ":" + lRow[lPlaced])) lCol[lPlaced]++;
+    foreach (var lPlaced in lOrder.OrderBy(lItem => lRow[lItem]).ThenBy(lItem => lCol[lItem]).ToList())
+        foreach (var lTry in lOrder) {{
+            if (lTaken.Add(lCol[lPlaced] + ":" + lRow[lPlaced])) break;
+            lCol[lPlaced] = lCol[lPlaced] + 1;
+        }}
     var lLeft = lStart.HorizontalPosition;
     var lTop = lStart.VerticalPosition;
-    foreach (var lPlaced in lRow.Keys.ToList()) {{
+    foreach (var lPlaced in lOrder) {{
         lPlaced.HorizontalPosition = lLeft + lCol[lPlaced] * 1800;
         lPlaced.VerticalPosition = lTop + lRow[lPlaced] * 1400;
     }}
@@ -451,34 +502,64 @@ def dry_run(lambda_code):
     return HEAD + "\n" + body(lambda_code) + '\nthrow new Exception("DRYRUN");\n}'
 
 
-_STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
-_CREATED = re.compile(r'\.(Create\w+)(?:<[^<>]*>)?\(\s*("(?:[^"\\]|\\.)*")?')
-_VALUES = {"CreateInputParameter", "CreateOutputParameter", "CreateLocalVariable"}
-_UNNAMED = _VALUES | {"CreateWidget", "CreateBlock", "CreateScreen", "CreateScreenAction", "CreateClientAction"}
-_NAMED = _UNNAMED | {"CreateEvent", "CreateNode", "CreateDataAction", "CreateServerAction", "CreateStructure"}
+# Everything that is not code: comments, then strings of every kind, then a character.
+_NOT_CODE = re.compile(r"""//[^\n]*|/\*.*?(?:\*/|\Z)|\$?@\$?"(?:[^"]|"")*"|\$?"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\[^\n])[^'\n]*'""", re.S)
+_VALUES = re.compile(r"Create\w*(?:Parameter|Variable|Attribute)")
+_UNNAMED = {"CreateInputParameter", "CreateOutputParameter", "CreateLocalVariable", "CreateWidget", "CreateBlock",
+            "CreateScreen", "CreateScreenAction", "CreateClientAction"}
+_NAMED = re.compile(r"Create\w*(?:Parameter|Variable|Attribute|Widget|Placeholder|Block|Screen|Flow|Action|Event|Node|Aggregate|"
+                    r"Structure|Entity|Role|Timer|Theme|Script|Exception)")
+_CREATED = re.compile(r'([\w)\]])\.(Create\w+)(?:<[^<>]*>)?\(("\d+"|[A-Za-z_]\w*(?=[,)]))?(\)?)')
+_RENAMED = re.compile(r'\.Name="(\d+)"')
+# What these create has names of its own: nothing inside a new block can clash with the rest of the module.
+_SCOPES = re.compile(r"Create(?:\w*(?:Block|Screen|Flow|Action|Structure|Entity)|Sibling)")
 # An input or variable may be called after the plain thing it carries; a widget or action may not.
 _PLAIN_VALUES = {"Label", "Text", "Value", "Icon", "Image", "Link", "List", "Item"}
 _GENERIC = re.compile(
     r"(?:New)?(?:Container|Expression|Text|Button|Link|List|ListItem|Item|If|Input|Label|Icon|Image|Block|WebBlock|"
-    r"Screen|Action|ClientAction|ScreenAction|ServerAction|Variable|Var|Parameter|Param|Event|Node|Assign|Widget|"
-    r"Placeholder|Structure|Temp|Tmp|Test|Foo|Bar|Data|Value|Thing|Stuff)\d*")
-_NODE_OWNER = re.compile(r"\b(\w+)\.CreateNode<")
-_LAID_OUT = re.compile(r"var lNodes = (\w+)\.Nodes")
-_LABELLED = re.compile(r"var (\w+) = \w+\.CreateNode<[^<>]*I(?:If|Assign)Node>")
-_CUSTOM_CODE = ((r"(?i)javascript", "JavaScript"), ("IAdvancedHtml", "an Advanced HTML widget"), ("CreateScript", "a Script"))
-_BANNED = ((r"(?<![\w.])eSpace\s*\.\s*Save\s*\(", "eSpace.Save(", "the host saves; the lambda must not"),
-           (r"(?<![\w.])Console\s*\.", "Console.", "the sandbox rejects Console"),
-           (r"(?<![\w.])System\s*\.", "System.", "the sandbox rejects System.-qualified names; "
-                                                "write .NET types with no namespace, e.g. Dictionary, StringComparison"))
+    r"Screen|Action|ClientAction|ScreenAction|ServerAction|ServiceAction|Variable|Var|Parameter|Param|Event|Node|Assign|Widget|"
+    r"Placeholder|Structure|Entity|Table|Attribute|Aggregate|Role|Temp|Tmp|Test|Foo|Bar|Data|Value|Thing|Stuff)\d*")
+_NODES = re.compile(r"(?:(?<![\w.])(\w+)|[\w)\]])\.CreateNode<([^<>]*)>\([^()]*\)(\.Label=)?")
+_CUSTOM_CODE = ((r"(?i:Create\w*<[^<>]*javascript|\.(?:Set)?\w*javascript\w*(?:\+?=(?!=)|\())", "JavaScript"),
+                (r"Create\w*<[^<>]*IAdvancedHtml", "an Advanced HTML widget"), (r"\.CreateScript\(", "a Script"))
+_BANNED = ((r"(?<![\w.])eSpace\.Save\(", "eSpace.Save(", "the host saves; the lambda must not"),
+           (r"(?<![\w.])Console\.", "Console.", "the sandbox rejects Console"),
+           (r"(?<![\w.])System\.", "System.", "the sandbox rejects System.-qualified names; "
+                                              "write .NET types with no namespace, e.g. Dictionary, StringComparison"))
+# What Studio's check rejects from MCP contract 6 on. Found by shape, not by compiling: Studio has the last word.
+_STATEMENTS = re.compile(r"(?<![\w.@])(?:for|while|do|try|using|lock|goto|unsafe|fixed|stackalloc|yield|await|dynamic)\b")
+_STORED = re.compile(r"(?<![\w.])(?:Action|Func|Predicate|Comparison)<|(?<==)(?:\([^()]*\)|\w+)=>")
+_BARE_CALL = re.compile(r"(new )?(?<![\w.])([A-Za-z_]\w*)(?:<[\w.,\[\]?<> ]*>)?\(")
+_STATIC_CALL = re.compile(r"(?<![\w.])([A-Z]\w*|string|int|long|decimal|double|bool|char|object)\.(\w+)(?:<[^<>()]*>)?\(")
+_KEYWORDS = {"if", "foreach", "switch", "typeof", "return", "in", "is", "and", "or", "not", "when", "var", "out", "ref", "new",
+             "case", "throw", "else", "default", "for", "while", "catch", "using", "lock", "fixed", "await"}
+_STATIC_ALLOWED = {"string.Join", "string.IsNullOrEmpty", "String.Join", "String.IsNullOrEmpty", "Math.Min", "Math.Max",
+                   "Enumerable.Empty", "ExpressionDefinition.Parse"}
+_OTHER_SHAPES = ((r"\bnew\{", "an anonymous type"), (r"\bnew [\w.<>,]+\[(?!0?\])", "an array with a size"),
+                 (r"\.(?:Aggregate|GetInterfaces|GetMethods?|GetProperties|GetMembers?)\(", "Aggregate() or reflection"))
+
+
+def _squeezed(lambda_code):
+    """The code with comments gone, each string as its number ("0", "1"), and no blank that C# does not need."""
+    texts = []
+
+    def number(found):
+        if found[0].startswith(("//", "/*")):
+            return " "
+        if found[0] not in texts:
+            texts.append(found[0])
+        return f'"{texts.index(found[0])}"'
+    code = " ".join(_NOT_CODE.sub(number, lambda_code).split())
+    return re.sub(r" ?([^\w ]) ?", r"\1", code), texts
 
 
 def _stages(code):
     """The stages of a combine()d lambda, whose body is nothing but { } blocks; otherwise the code itself.
 
     Each stage is its own C# scope and may reuse another's variable names, so the rules that
-    go by variable name (layout, Label) are checked one stage at a time.
+    go by variable name are checked one stage at a time.
     """
-    inner = code[len(HEAD):-1] if code.startswith(HEAD) else code
+    inner = code[code.index("{") + 1:-1] if code.startswith("eSpace=>{") else code
     stages, depth, start = [], 0, 0
     for at, char in enumerate(inner):
         if char == "{":
@@ -489,20 +570,20 @@ def _stages(code):
             depth -= 1
             if depth == 0:
                 stages.append(inner[start:at + 1])
-        elif depth == 0 and not char.isspace():
+        elif depth == 0:
             return [code]
     return stages or [code]
 
 
 def _returns_early(code):
-    """True when a `return` sits in the lambda's own body, not inside a nested lambda."""
+    """True when a `return;` sits in the lambda's own body, not inside a nested lambda."""
     nested = []  # one flag per open brace: does it open a nested lambda body?
-    for token in re.finditer(r"=>\s*\{|[{}]|\breturn\b", code[len(HEAD):]):
+    for token in re.finditer(r"=>\{|[{}]|\breturn;", code[code.find("{") + 1:]):
         text = token.group()
         if text == "}":
             if nested:
                 nested.pop()
-        elif text == "return":
+        elif text == "return;":
             if not any(nested):
                 return True
         else:
@@ -510,90 +591,187 @@ def _returns_early(code):
     return False
 
 
-_SHEET_WRITE = re.compile(r"(?<![\w.])([A-Za-z_]\w*(?:\.\w+)*\.StyleSheet)\s*=(?!=)")
-# These two read the raw text: "style" and GetUserId() sit inside string literals.
-_INLINE_STYLE = re.compile(r'\.CustomStyle\s*=(?!=)(?!\s*null\b)|\.Property\s*=\s*"(?i:style)"')
-# ponytail: no opt-out. A call node inside a server action may pass GetUserId(); building server
-# actions is outside this skill. Add an exception when a generator needs one.
-_IDENTITY_ARGUMENT = re.compile(r"SetArgumentValue\s*\([^;]*GetUserId\s*\(")
+def _meaning(expression, stage, at, depth=6):
+    """`expression` with the variables set before position `at` written out, so two names for one thing compare equal."""
+    if not depth:
+        return expression
+
+    def value(found):
+        sets = [one for one in re.finditer(rf"(?<![\w.]){found[0]}=(?![=>])([^;]*);", stage[:at])]
+        return _meaning(sets[-1][1], stage, sets[-1].start(), depth - 1) if sets else found[0]
+    text = re.sub(r'(?<![\w."])[A-Za-z_]\w*', value, expression)
+    for parameter in set(re.findall(r"(\w+)=>", text)):
+        text = re.sub(rf"\b{parameter}\b", "_", text)
+    return text
+
+
+def _assigned(stage, at):
+    """The variable that the statement around position `at` sets, or None."""
+    found = re.search(r"(?<![\w.])(\w+)=(?![=>])", re.split(r"[;{}]", stage[:at])[-1])
+    return found and found[1]
+
+
+def _contract_6(code):
+    """What in squeezed code the check of MCP contract 6 rejects, as short names."""
+    found = [f"'{word}'" for word in _STATEMENTS.findall(code)]
+    if _STORED.search(code):
+        found.append("a lambda kept in a variable")
+    found += [f"{call[2]}() called on its own (a local function, a stored lambda or nameof)" for call in _BARE_CALL.finditer(code)
+              if not call[1] and call[2] not in _KEYWORDS | {"Action", "Func"}]
+    found += [f"{owner}.{method}()" for owner, method in _STATIC_CALL.findall(code)
+              if f"{owner}.{method}" not in _STATIC_ALLOWED and owner not in ("Console", "System")]
+    found += [what for shape, what in _OTHER_SHAPES if re.search(shape, code)]
+    return list(dict.fromkeys(found))
+
+
+def _name_problems(stage, texts):
+    """Names that say nothing, and names nobody checked are free, in one stage."""
+    problems = []
+    own = set()  # variables that hold something this stage created in a scope of its own
+    for created in _CREATED.finditer(stage):
+        method, argument, closed = created[2], created[3], created[4]
+        owner = re.search(r"(?:^|[^\w.)\]])([A-Za-z_]\w*)(?:\.\w+)*$", stage[:created.start() + 1])
+        target = _assigned(stage, created.start())
+        inside = bool(owner) and owner[1] in own
+        if target:
+            own.discard(target)
+            if inside or _SCOPES.fullmatch(method):
+                own.add(target)
+        if argument is None:
+            if closed and method in _UNNAMED:
+                problems.append(f"{method} without a name: name every created element after what it is for.")
+            continue
+        literal = re.fullmatch(r'"(\d+)"', _meaning(argument, stage, created.start()))
+        if not literal or not _NAMED.fullmatch(method):
+            continue
+        name = texts[int(literal[1])]
+        wrong = _bad_name(name, _VALUES.fullmatch(method))
+        if wrong:
+            problems.append(wrong)
+            continue
+        free = re.search(rf"\.Any\([^;]*\.Name=={literal[0]}\)\)\{{?throw", stage[:created.start()])
+        tested = target and re.search(rf"(?<![\w.]){target}\.Name!=(?:{literal[0]}|{re.escape(argument)})\)", stage[created.end():])
+        if not inside and not free and not tested:
+            problems.append(f"Nothing checks that the name {name} is free. A taken name does not fail: the model adds {name[1:-1]}2, "
+                            "so a second run would duplicate it. Put require_name(variable, name) right after it.")
+    for renamed in _RENAMED.finditer(stage):
+        wrong = _bad_name(texts[int(renamed[1])], False)
+        if wrong:
+            problems.append(wrong)
+    return problems
+
+
+def _bad_name(literal, is_value):
+    try:
+        name = json.loads(literal)
+    except ValueError:
+        return f"Name {literal}: write the name as a plain literal, with no escapes."
+    if not re.fullmatch(r"[A-Z][A-Za-z0-9]*", name) or len(name) > 40:
+        return f"Name {name!r}: use a short PascalCase name."
+    if _GENERIC.fullmatch(name) and not (is_value and name in _PLAIN_VALUES):
+        return f"Name {name!r} says what the element is, not what it is for."
+    return None
 
 
 def lint(lambda_code, allow_custom_code=False, keep_layout=(), allow_inline_style=False):
     """Problems in an emitted lambda, as a list of sentences. An empty list means clean.
 
     Checks the host contract (envelope, no Save, no early return, no Console or
-    System.-qualified names) and the house rules: every created element has a short name
-    that says what it is for; no JavaScript or custom HTML unless nothing native does the job
-    (`allow_custom_code=True`, within the limits of house rule 1); every action that gets nodes is arranged with layout();
-    every If and Assign node has a Label; no style sheet is written twice. `keep_layout` names the C# variables of actions
-    someone arranged by hand and the user asked not to rearrange.
+    System.-qualified names, nothing MCP contract 6 rejects) and the house rules: every created
+    element has a short name that says what it is for, and a check that the name was free unless
+    it sits in something the same stage created; no JavaScript or custom HTML unless nothing native
+    does the job (`allow_custom_code=True`, within the limits of house rule 1); every action that
+    gets nodes is arranged with layout(); every If and Assign node has a Label; no style sheet is
+    written twice. `keep_layout` names the C# variables of actions someone arranged by hand and the
+    user asked not to rearrange.
 
     Two more checks follow OutSystems' Code Quality patterns: no inline style, and no
     GetUserId() passed as an argument. The page names a style set as an extended property;
     counting `CustomStyle` too is this skill's reading of house rule 1. `allow_inline_style=True`
     lifts the style check alone, for a value that depends on row data.
+
+    It reads text, it does not compile. Clean means none of these shapes was found, not that the
+    lambda is right: it follows `var b = a;`, but not a name built at run time, nor one theme
+    reached by two different lookups.
     """
     problems = []
     if not lambda_code.startswith(HEAD) or not lambda_code.endswith("}"):
         problems.append("The code must start with 'eSpace => {' and end with '}' with nothing after it.")
-    code = _STRING.sub('""', lambda_code)
+    code, texts = _squeezed(lambda_code)
+    stages = _stages(code)
     for pattern, banned, why in _BANNED:
         if re.search(pattern, code):
             problems.append(f"Remove {banned} ({why}).")
+    rejected = _contract_6(code)
+    if rejected:
+        problems.append(f"MCP contract 6 rejects {', '.join(rejected)}. Walk with foreach and break, keep a List as the stack "
+                        "instead of recursion, pass lambdas only as arguments, and call only members of an object, "
+                        "string.Join, string.IsNullOrEmpty, Math.Min or Math.Max.")
     if _returns_early(code):
         problems.append("Remove the early return: it skips the host's save and every later stage. Throw, or wrap the edits in an if.")
-    for created in _CREATED.finditer(lambda_code):
-        method, literal = created.group(1), created.group(2)
-        if literal is None:
-            if method in _UNNAMED:
-                problems.append(f"{method} without a name: name every created element after what it is for.")
-            continue
-        if method not in _NAMED:
-            continue
-        try:
-            name = json.loads(literal)
-        except ValueError:
-            problems.append(f"Name {literal}: write the name as a plain literal, with no escapes.")
-            continue
-        if not re.fullmatch(r"[A-Z][A-Za-z0-9]*", name) or len(name) > 40:
-            problems.append(f"Name {name!r}: use a short PascalCase name.")
-        elif _GENERIC.fullmatch(name) and not (method in _VALUES and name in _PLAIN_VALUES):
-            problems.append(f"Name {name!r} says what the element is, not what it is for.")
+    for stage in stages:
+        problems += _name_problems(stage, texts)
     if not allow_custom_code:
         for marker, what in _CUSTOM_CODE:
             if re.search(marker, code):
                 problems.append(f"The lambda adds {what}. Use native widgets and actions; custom code is the last resort, for what nothing native does (house rule 1).")
-    if not allow_inline_style and _INLINE_STYLE.search(lambda_code):
+    styled = any(texts[int(text)].lower().strip("$@") == '"style"' for text in re.findall(r'\.Property="(\d+)"', code))
+    if not allow_inline_style and (styled or re.search(r"\.CustomStyle\+?=(?!=|null\b)", code)):
         problems.append("The lambda sets an inline style (CustomStyle, or an extended property named style). "
                         "Put the rule in a class in the theme. A value that depends on row data has no class "
                         "route: it needs the user's explicit approval.")
-    if _IDENTITY_ARGUMENT.search(lambda_code):
+    # ponytail: no opt-out. A call node inside a server action may pass GetUserId(); building server
+    # actions is outside this skill. Add an exception when a generator needs one.
+    if any("GetUserId(" in texts[int(text)] for stage in stages for sent in re.finditer(r"SetArgumentValue\(([^;]*)", stage)
+           for text in re.findall(r'"(\d+)"', _meaning(sent[1], stage, sent.start()))):
         problems.append("GetUserId() is passed as an argument. A value filled on the client can be changed by the user: "
                         "let the server action read the identity itself. (lint cannot tell a call node in a server "
                         "action, where this is safe, from one on the client.)")
-    for target in sorted(set(_SHEET_WRITE.findall(code))):
-        if len(re.findall(rf"(?<![\w.]){re.escape(target)}\s*=(?!=)", code)) > 1:
-            problems.append(f"{target} is written more than once. A theme's style sheet does not read back inside "
-                            "the lambda, so a later write would drop an earlier one. Build the new text once and assign once.")
-    for stage in _stages(code):
-        for owner in sorted(set(_NODE_OWNER.findall(stage)) - set(_LAID_OUT.findall(stage)) - set(keep_layout)):
-            problems.append(f"Action '{owner}' gets nodes but no layout({owner!r}): its flow would be left stacked.")
-        for node in _LABELLED.findall(stage):
-            if not re.search(rf"\b{node}\.Label\s*=", stage):
-                problems.append(f"Node '{node}' has no Label: an If or Assign shows only its Label, so say what it decides or sets.")
+    if re.search(r"\.StyleSheet\+=", code):
+        problems.append("A style sheet is added to in place (+=), which nothing guards against a second run. Use append_once().")
+    written = set()
+    for stage in stages:
+        for write in re.finditer(r"(?<![\w.])([A-Za-z_]\w*(?:\.\w+)*)\.StyleSheet=(?!=)", stage):
+            sheet = _meaning(write[1], stage, write.start())
+            if sheet in written:
+                problems.append(f"{write[1]}.StyleSheet is written more than once. A theme's style sheet does not read back inside "
+                                "the lambda, so a later write would drop an earlier one. Build the new text once and assign once.")
+            written.add(sheet)
+    for stage in stages:
+        owners = {node[1] for node in _NODES.finditer(stage)}
+        for owner in sorted(filter(None, owners - set(re.findall(r"var lNodes=(\w+)\.Nodes", stage)) - set(keep_layout))):
+            problems.append(f"Action '{owner}' gets nodes but no layout({owner!r}): its flow would be left stacked. If someone "
+                            "arranged this action by hand, ask the user, then name it in keep_layout.")
+        if None in owners:
+            problems.append("CreateNode is called on an expression. Put the action in a variable, so its layout() can be checked.")
+        for node in _NODES.finditer(stage):
+            if not re.search(r"I(?:If|Assign)Node$", node[2]) or node[3]:
+                continue
+            name = _assigned(stage, node.start())
+            if not name or not re.search(rf"(?<![\w.]){name}\.Label=(?!=)", stage):
+                problems.append(f"Node '{name or node[0]}' has no Label: an If or Assign shows only its Label, "
+                                "so say what it decides or sets.")
     return problems
 
 
 def main(argv):
     modes = {"compile-check": compile_check, "dry-run": dry_run}
-    if len(argv) != 3 or argv[1] not in set(modes) | {"lint"}:
-        sys.stderr.write("usage: lambda_kit.py {lint|compile-check|dry-run} FILE   (FILE may be - for stdin)\n")
-        return 2
+    parser = argparse.ArgumentParser(prog="lambda_kit.py", description="Check or wrap one emitted lambda.")
+    parser.add_argument("mode", choices=["lint", *modes])
+    parser.add_argument("file", help="the saved lambda, or - for stdin")
+    approved = parser.add_argument_group("lint only, each for an exception the user approved")
+    approved.add_argument("--allow-custom-code", action="store_true")
+    approved.add_argument("--allow-inline-style", action="store_true")
+    approved.add_argument("--keep-layout", action="append", default=[], metavar="VARIABLE")
+    args = parser.parse_args(argv[1:])
     try:
         # Bytes both ways: the console's own encoding must not touch Arabic text or add a newline.
-        source = (sys.stdin.buffer.read() if argv[2] == "-" else open(argv[2], "rb").read()).decode("utf-8-sig")
-        problems = lint(source) if argv[1] == "lint" else []
-        text = ("".join(problem + "\n" for problem in problems) or "clean\n") if argv[1] == "lint" else modes[argv[1]](source)
+        source = (sys.stdin.buffer.read() if args.file == "-" else open(args.file, "rb").read()).decode("utf-8-sig")
+        if args.mode == "lint":
+            problems = lint(source, args.allow_custom_code, args.keep_layout, args.allow_inline_style)
+            text = "".join(problem + "\n" for problem in problems) or "clean\n"
+        else:
+            problems, text = [], modes[args.mode](source)
         sys.stdout.buffer.write(text.encode("utf-8"))
         return 1 if problems else 0
     except (OSError, ValueError) as error:

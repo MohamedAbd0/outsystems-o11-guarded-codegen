@@ -1,6 +1,6 @@
 """Compare what Studio reported before a change with what it reports after it.
 
-    python3 verify_candidate.py BEFORE AFTER
+    python3 verify_candidate.py BEFORE AFTER [--expect RULE_ID]
 
 BEFORE and AFTER are folders you fill from the Service Studio MCP:
 
@@ -13,10 +13,13 @@ A new error fails. A new warning is listed. A protected file that differs or is 
 Diagnostics are matched by element, rule and detail, never by count, so an old error that
 was swapped for a new one is still caught.
 
-When AFTER's messages.json is an applyModelApiCode response, the run must have finished:
-"DRYRUN", or a saved candidate. A run stopped by a guard or a crash is refused (exit 2),
-because its diagnostics describe a model the lambda never finished editing. After a dry run
-nothing was saved, so protected files need not be in AFTER; those that are get compared.
+--expect names a rule whose new errors are known to come with this kind of change, such as
+InvalidIconLibrary after any theme edit. They are listed with the warnings and do not fail.
+
+When a messages.json is an applyModelApiCode response, that run must have finished:
+"DRYRUN", or a saved candidate. A run stopped by a guard or a crash is refused (exit 2) on
+either side, because its diagnostics describe a model the lambda never finished editing. After
+a dry run nothing was saved, so protected files need not be in AFTER; those that are get compared.
 
 Exit code 0 passed, 1 new error or protected element changed, 2 unusable input.
 Python 3.9+, standard library.
@@ -43,6 +46,8 @@ def is_dry_run(folder, data):
     if "exceptionMessage" not in data:  # getValidationMessages, not an apply
         return False
     stopped = data["exceptionMessage"] or ""
+    if stopped == "DRYRUN" and data.get("mutatedOmlPath"):
+        raise ValueError(f"{folder}/{MESSAGES} contradicts itself: a dry run saves nothing, yet it names a saved file")
     if stopped != "DRYRUN" and (stopped or not data.get("mutatedOmlPath")):
         raise ValueError(f"{folder}/{MESSAGES} is a run that did not finish: "
                          + (str(stopped) or "empty message and nothing saved, so the runner crashed"))
@@ -72,18 +77,21 @@ def _lines(path):
     return lines
 
 
-def compare(before, after):
-    """(errors, warnings, resolved) as lists of sentences."""
+def compare(before, after, expect=()):
+    """(errors, warnings, resolved) as lists of sentences. New errors of a rule in `expect` count as warnings."""
     before, after = Path(before), Path(after)
     result = response(after)
     dry_run = is_dry_run(after, result)
-    old, _ = diagnostics(before, response(before))
+    baseline = response(before)
+    is_dry_run(before, baseline)
+    old, _ = diagnostics(before, baseline)
     new, where = diagnostics(after, result)
     errors, warnings = [], []
     for identity, count in sorted((new - old).items()):
         severity, _, rule, detail = identity
-        line = f"new {severity} at {where[identity]} [{rule}]" + (f" x{count}" if count > 1 else "") + f": {detail}"
-        (errors if severity == "error" else warnings if severity == "warning" else []).append(line)
+        expected = severity == "error" and rule in expect
+        line = f"{'expected' if expected else 'new'} {severity} at {where[identity]} [{rule}]" + (f" x{count}" if count > 1 else "") + f": {detail}"
+        (warnings if expected or severity == "warning" else errors if severity == "error" else []).append(line)
     resolved = [f"{severity} gone [{rule}]: {detail}" for (severity, _, rule, detail) in sorted((old - new))]
     for path in sorted(before.iterdir()):
         if path.name == MESSAGES or path.name.startswith(".") or not path.is_file():
@@ -104,9 +112,10 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     cli.add_argument("before")
     cli.add_argument("after")
+    cli.add_argument("--expect", action="append", default=[], metavar="RULE_ID")
     args = cli.parse_args()
     try:
-        errors, warnings, resolved = compare(args.before, args.after)
+        errors, warnings, resolved = compare(args.before, args.after, args.expect)
     except (OSError, ValueError) as exc:
         cli.exit(2, f"Invalid input: {exc}\n")
     report = json.dumps({"passed": not errors, "errors": errors, "warnings": warnings, "resolved": resolved},

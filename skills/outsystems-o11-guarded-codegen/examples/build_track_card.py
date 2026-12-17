@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))  # where lambda_kit.py lives
-from lambda_kit import choose, combine, cs, find, layout, lint, os_text, require_resolved
+from lambda_kit import choose, combine, cs, find, layout, lint, os_text, require_name, require_resolved
 
 UI = "ServiceStudio.Plugin.NRWidgets."
 NODE = "OutSystems.Model.Logic.Nodes."
@@ -81,10 +81,10 @@ def screen_stage():
     """Reuse: the same block placed once per entry in CARDS, each bound to the screen's own action."""
     placed = "\n".join(f"""    {{
         var use = host.CreateWidget<{INSTANCE}>({cs(name)});
+        {require_name("use", name)}
         use.SourceBlock = card;
         use.SetArgumentValue(card.InputParameters.Single(input => input.Name == "Title"), {os_text(title)});
         use.EventHandlers.Single(link => link.Event == playRequested).Handler = handler;
-        if (use.Name != {cs(name)}) throw new Exception({cs(name + " is taken on the screen: got ")} + use.Name);
     }}""" for name, title in CARDS)
     return f"""eSpace => {{
     {find("blocksFlow", "eSpace.MobileFlows", BLOCKS_FLOW, "UI flow")}

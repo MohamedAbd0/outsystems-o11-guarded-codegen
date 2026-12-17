@@ -118,6 +118,19 @@ class AuditTests(StylesFolder):
         self.assertEqual([(literal["value"], literal["variables"]) for literal in found["literals"]],
                          [("#123456", ["--brand", "--color-primary"]), ("8px", ["--token-space"])])
 
+    def test_a_variable_is_offered_only_where_it_can_be_read(self):
+        for sheets, offered in (
+                ([("theme.Music", ".dark{--ink:#fff}.buy{color:#fff}")], []),
+                ([("theme.Music", "@media print{:root{--ink:#fff}}.buy{color:#fff}")], []),
+                ([("theme.Music", ".buy{--ink:#fff;color:#fff}")], ["--ink"]),
+                ([("theme.Music", ".buy{--ink:#fff;color:#fff}.sell{color:#fff}")], []),
+                ([("theme.Music", "html, .dark{--ink:#fff}.buy{color:#fff}")], ["--ink"]),
+                ([("theme.Music", ":root{--ink:#fff}"), ("block.Main.Card", ".buy{color:#fff}")], ["--ink"]),
+                ([("block.Main.Card", ":root{--ink:#fff}"), ("theme.Music", ".buy{color:#fff}")], []),
+                ([("theme.Night", ":root{--ink:#fff}"), ("theme.Music", ".buy{color:#fff}")], [])):
+            with self.subTest(sheets=sheets):
+                self.assertEqual([literal["variables"] for literal in self.audit(*sheets)["literals"]], [offered])
+
     def test_colours_written_with_spaces_stay_apart(self):
         found = self.audit(("theme.Music", ":root{--k: rgb(11 0 0)}.a{color: rgb(1 10 0)}.b{color: rgb( 11  0 0 )}"))
         self.assertEqual([(literal["value"], literal["variables"]) for literal in found["literals"]],

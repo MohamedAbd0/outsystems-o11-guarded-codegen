@@ -93,7 +93,7 @@ class TrackCardExampleTests(unittest.TestCase):
         stage = build_track_card.screen_stage()
         for guard in ("already on the screen", "must take no inputs"):
             self.assertLess(stage.index(guard), stage.index("CreateWidget"))
-        self.assertEqual(stage.count("is taken on the screen"), len(build_track_card.CARDS))  # a taken name is not accepted as Name2
+        self.assertEqual(stage.count("is already taken"), len(build_track_card.CARDS))  # a taken name is not accepted as Name2
 
     def test_text_values_are_quoted_for_both_languages(self):
         self.assertIn(r'"\"Glass \"\"Live\"\" Harbour\""', self.patch)
@@ -155,6 +155,34 @@ class EvidenceTests(unittest.TestCase):
                 self.messages("after", lambda found: None, exceptionMessage=stopped, mutatedOmlPath="")
                 with self.assertRaisesRegex(ValueError, "did not finish"):
                     compare(self.before, self.after)
+
+    def test_a_baseline_must_be_a_run_that_finished(self):
+        self.messages("before", lambda found: None, exceptionMessage="TrackCard already exists", mutatedOmlPath="")
+        with self.assertRaisesRegex(ValueError, "before.*did not finish"):
+            compare(self.before, self.after)
+
+    def test_a_dry_run_that_also_saved_contradicts_itself(self):
+        for side in ("before", "after"):
+            with self.subTest(side=side):
+                self.messages(side, lambda found: None, exceptionMessage="DRYRUN", mutatedOmlPath="candidate.oml")
+                with self.assertRaisesRegex(ValueError, "contradicts"):
+                    compare(self.before, self.after)
+                self.messages(side, lambda found: None, mutatedOmlPath="")
+
+    def test_an_expected_rule_is_set_apart_and_only_that_rule(self):
+        self.messages("after", lambda found: found.extend([dict(found[0], id="InvalidIconLibrary", type="Error"),
+                                                           dict(found[0], id="AnotherRule", type="Error")]))
+        report = json.loads(self.run_tool("--expect", "InvalidIconLibrary").stdout)
+        self.assertEqual((report["passed"], len(report["errors"]), len(report["warnings"])), (False, 1, 1))
+        self.assertIn("AnotherRule", report["errors"][0])
+        self.assertIn("expected error", report["warnings"][0])
+        both = self.run_tool("--expect", "InvalidIconLibrary", "--expect", "AnotherRule")
+        self.assertEqual((both.returncode, len(json.loads(both.stdout)["warnings"])), (0, 2))
+
+    def run_tool(self, *options):
+        import subprocess
+        return subprocess.run([sys.executable, str(ROOT / "tools" / "verify_candidate.py"), str(self.before), str(self.after), *options],
+                              capture_output=True)
 
     def test_command_line_exit_codes(self):
         import subprocess

@@ -22,7 +22,8 @@ class GuideExampleTests(unittest.TestCase):
                                  env=dict(os.environ, PYTHONPATH=str(ROOT / "tools")))
         out = run.stdout.decode("utf-8")
         self.assertTrue(out.startswith("eSpace => {") and out.endswith("}"))
-        self.assertEqual(out.count("{"), out.count("}"))
+        code = re.sub(r'"(?:[^"\\]|\\.)*"', "", out)  # a brace inside a string is text
+        self.assertEqual(code.count("{"), code.count("}"))
         sys.path.insert(0, str(ROOT / "tools"))
         from lambda_kit import lint
         self.assertEqual(lint(out), [])

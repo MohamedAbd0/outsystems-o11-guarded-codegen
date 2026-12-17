@@ -6,7 +6,7 @@ Repeat runs refuse ("FavouritesHeader already exists").
 """
 import sys
 
-from lambda_kit import combine, cs, find, layout, lint, os_text, require_resolved
+from lambda_kit import combine, cs, find, layout, lint, os_text, require_name, require_resolved
 
 UI = "ServiceStudio.Plugin.NRWidgets."
 NODE = "OutSystems.Model.Logic.Nodes."
@@ -50,6 +50,7 @@ def header_stage(flow_name="Components", size="Wide"):
     shuffleButton.OnClick.Destination = raiseShuffle;
 
     var pick = flow.CreateBlock("HeaderTrackCard");
+    {require_name("pick", "HeaderTrackCard")}
     var pickTitle = pick.CreateInputParameter("Title");
     pickTitle.DataType = eSpace.TextType;
     var pickPlay = pick.CreateEvent("PlayRequested");
@@ -81,13 +82,13 @@ def screen_stage(size="Wide"):
     if (startShuffle.InputParameters.Any()) throw new Exception("StartShuffle must take no inputs");
 
     var shown = top.CreateWidget<{INSTANCE}>("PageHeader");
-    if (shown.Name != "PageHeader") throw new Exception("PageHeader is taken on the screen: got " + shown.Name);
+    {require_name("shown", "PageHeader")}
     shown.SourceBlock = header;
     shown.SetArgumentValue(header.InputParameters.Single(input => input.Name == "HeaderSize"), {os_text(size)});
     shown.EventHandlers.Single(link => link.Event == shuffleRequested).Handler = startShuffle;
 
     var lastPlayed = top.CreateWidget<{INSTANCE}>("LastPlayedCard");
-    if (lastPlayed.Name != "LastPlayedCard") throw new Exception("LastPlayedCard is taken on the screen: got " + lastPlayed.Name);
+    {require_name("lastPlayed", "LastPlayedCard")}
     lastPlayed.SourceBlock = pick;
     lastPlayed.SetArgumentValue(pick.InputParameters.Single(input => input.Name == "Title"), {os_text("Copper Moon")});
     lastPlayed.EventHandlers.Single(link => link.Event.Name == "PlayRequested").Handler = startPreview;

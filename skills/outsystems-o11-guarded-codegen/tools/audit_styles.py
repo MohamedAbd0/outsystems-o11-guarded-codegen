@@ -211,24 +211,34 @@ def audit(folder, base=None, exceptions=None):
             used.add(key)
         return key in kept
 
-    values = {}  # {variable: every value it is given}
+    defined = {}  # {variable: every (owner, selector, value) it is given}; the base style sheet has no owner
 
-    def define(found):
-        for _, name, value, _ in found:
+    def define(owner, found):
+        for selector, name, value, _ in found:
             if name.startswith("--"):
-                values.setdefault(name, set()).add(_normal(value))
+                defined.setdefault(name, []).append((owner, selector, _normal(value)))
+
+    def offered(value, found):
+        """The variables that hold `value` and can be read at every one of these places."""
+        def reads(place, owner, selector):
+            if (owner, selector) == (place["owner"], place["selector"]):
+                return True
+            shared = owner in (None, place["owner"]) or (owner.startswith("theme.") and not place["owner"].startswith("theme."))
+            return shared and bool({":root", "html"} & {part.strip() for part in selector.split(",")})
+        return sorted(name for name, given in defined.items() if all(
+            any(held == value and reads(place, owner, selector) for owner, selector, held in given) for place in found))
 
     if base is not None:
-        define(_read_css("the base style sheet", Path(base).read_bytes().decode("utf-8-sig")))
-    base_names = set(values)
+        define(None, _read_css("the base style sheet", Path(base).read_bytes().decode("utf-8-sig")))
+    base_names = set(defined)
     places, twice, uses = {}, [], {}
     for sheet in sheets:
         owner, css = sheet["owner"], sheet["css"]
         end = theme_editor_end(css) if sheet["kind"] == "theme" else 0
-        define(_read_css(owner, css[:end]))
+        define(owner, _read_css(owner, css[:end]))
         own = _read_css(owner, css[end:])
         definitions = Counter((selector, name) for selector, name, _, _ in own if name.startswith("--"))
-        define(own)
+        define(owner, own)
         twice += [{"variable": name, "owner": owner, "selector": selector, "count": count}
                   for (selector, name), count in definitions.items() if count > 1 and not keep("variable", owner, name)]
         for selector, name, value, spelling in own:
@@ -247,13 +257,13 @@ def audit(folder, base=None, exceptions=None):
     if not any(owner.startswith("theme.") for owner in missing + [sheet["owner"] for sheet in sheets]):
         not_checked.append("The theme: this module has no theme of its own, so audit the module that holds the one it uses.")
     undefined = [] if not_checked else [
-        {"variable": variable, "places": left} for variable, found in uses.items() if variable not in values
+        {"variable": variable, "places": left} for variable, found in uses.items() if variable not in defined
         for left in [[place for place in found if not keep("variable", place["owner"], variable)]] if left]
     return {
         "generation": {(True, False): "classic", (False, True): "3.x"}.get(
             ("--font-size-base" in base_names, "--color-text" in base_names), "unknown"),
         "not_checked": not_checked,
-        "literals": sorted(({"value": value, "count": len(found), "variables": sorted(name for name in values if value in values[name]),
+        "literals": sorted(({"value": value, "count": len(found), "variables": offered(value, found),
                              "places": found} for value, found in places.items()),
                            key=lambda literal: -literal["count"]),
         "defined_twice": twice,
