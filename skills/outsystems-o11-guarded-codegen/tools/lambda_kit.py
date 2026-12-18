@@ -739,8 +739,7 @@ def lint(lambda_code, allow_custom_code=False, keep_layout=(), allow_inline_styl
 
     Checks the host contract (envelope, no Save, no early return, no Console or
     System.-qualified names, nothing MCP contract 6 rejects) and the house rules: every created
-    element has a short name that says what it is for, and (nodes apart) a check that the name was
-    free unless it sits in something the same stage created; no JavaScript or custom HTML unless nothing native
+    element has a short name that says what it is for, and a check that the name was free unless it sits in something the same stage created; no JavaScript or custom HTML unless nothing native
     does the job (`allow_custom_code=True`, within the limits of house rule 1); every action that
     gets nodes is arranged with layout(); every If and Assign node has a Label; no style sheet is
     written twice. `keep_layout` names the C# variables of actions someone arranged by hand and the
