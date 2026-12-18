@@ -19,30 +19,36 @@ These points describe what the skill does. No test compares it with working with
 
 ## Install
 
-You need:
+```bash
+npx skills add MohamedAbd0/outsystems-o11-guarded-codegen
+```
 
-- Python 3.9 or later. There is nothing else to install.
-- To reach a module: Service Studio 11 with its [MCP server](https://success.outsystems.com/documentation/11/outsystems_mcp/get_started_with_outsystems_mcp/) connected to your agent. Without it the skill still writes and tests generators offline.
-- Recommended: the vendor's [`servicestudio-mcp-oml`](https://github.com/OutSystems/outsystems11-mcp) skill, the full Model API reference.
+It asks where to install and for which agents. Choose **Global** to have the skill in every project, then start a new agent session. It needs [Node.js](https://nodejs.org) 22.20 or later.
+
+To update it, run `npx skills update outsystems-o11-guarded-codegen`.
+
+<details>
+<summary>Install without Node.js</summary>
+
+Claude Code, on macOS or Linux:
 
 ```bash
 git clone https://github.com/MohamedAbd0/outsystems-o11-guarded-codegen.git
-cd outsystems-o11-guarded-codegen
+mkdir -p ~/.claude/skills
+cp -R outsystems-o11-guarded-codegen/skills/outsystems-o11-guarded-codegen ~/.claude/skills/
 ```
 
-Claude Code:
+For Codex, use `~/.agents/skills` in place of `~/.claude/skills`. On Windows, copy the same folder by hand to `%USERPROFILE%\.claude\skills` or `%USERPROFILE%\.agents\skills`.
 
-```bash
-mkdir -p ~/.claude/skills && rsync -a --delete skills/outsystems-o11-guarded-codegen/ ~/.claude/skills/outsystems-o11-guarded-codegen/
-```
+To update, delete the installed folder, run `git pull` in the clone and copy again.
 
-Codex:
+</details>
 
-```bash
-mkdir -p ~/.agents/skills && rsync -a --delete skills/outsystems-o11-guarded-codegen/ ~/.agents/skills/outsystems-o11-guarded-codegen/
-```
+**To use it you also need**
 
-To update, run `git pull` and the same command again. It replaces the installed folder, so keep your own changes elsewhere. Then start a new agent session.
+- Python 3.9 or later, with nothing to install on top.
+- To reach a module: Service Studio 11 with its [MCP server](https://success.outsystems.com/documentation/11/outsystems_mcp/get_started_with_outsystems_mcp/) connected to your agent. Without it the skill still writes and tests generators offline.
+- Recommended: the vendor's [`servicestudio-mcp-oml`](https://github.com/OutSystems/outsystems11-mcp) skill, the full Model API reference.
 
 ## Use
 
@@ -55,7 +61,8 @@ Ask for the change in your own words, with the names of the module and the eleme
 To see what it produces without Studio, run the example generator and check its output:
 
 ```bash
-cd skills/outsystems-o11-guarded-codegen
+git clone https://github.com/MohamedAbd0/outsystems-o11-guarded-codegen.git
+cd outsystems-o11-guarded-codegen/skills/outsystems-o11-guarded-codegen
 python3 examples/build_track_card.py > /tmp/patch.cs
 python3 tools/lambda_kit.py lint /tmp/patch.cs
 ```
@@ -138,7 +145,7 @@ Everything the agent loads is in [`skills/outsystems-o11-guarded-codegen/`](skil
 
 The full record, with every limit, is in [VERIFICATION.md](VERIFICATION.md).
 
-To run the tests:
+To run the tests, from a clone of this repository:
 
 ```bash
 cd skills/outsystems-o11-guarded-codegen
