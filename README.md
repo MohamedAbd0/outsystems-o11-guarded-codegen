@@ -4,7 +4,9 @@ An agent skill for Claude Code and Codex that changes OutSystems 11 Reactive and
 
 You describe the change. The agent writes a Python file that prints one C# lambda, tests it offline, tries it on Service Studio without saving, and applies it through the Service Studio MCP. Merge waits for your yes, and publish for your request.
 
-[Install](#install) · [Use](#use) · [How a change goes](#how-a-change-goes) · [House rules](#house-rules) · [What is inside](#what-is-inside) · [What was tested](#what-was-tested) · [Credits](#credits)
+**Status:** written for MCP contract 6 and run on Service Studio 11.55.100 (contract 2) without saving. A full apply, merge and publish has not been run yet: see [What was tested](#what-was-tested).
+
+[Install](#install) · [Use](#use) · [What a generator looks like](#what-a-generator-looks-like) · [How a change goes](#how-a-change-goes) · [House rules](#house-rules) · [What is inside](#what-is-inside) · [Limits](#limits) · [What was tested](#what-was-tested) · [Credits](#credits)
 
 ## Why use it
 
@@ -25,7 +27,10 @@ npx skills add MohamedAbd0/outsystems-o11-guarded-codegen
 
 It asks where to install and for which agents. Choose **Global** to have the skill in every project, then start a new agent session. It needs [Node.js](https://nodejs.org) 22.20 or later.
 
-To update it, run `npx skills update outsystems-o11-guarded-codegen`.
+| To | Run |
+|---|---|
+| Update | `npx skills update outsystems-o11-guarded-codegen` |
+| Remove | `npx skills remove outsystems-o11-guarded-codegen` |
 
 <details>
 <summary>Install without Node.js</summary>
@@ -68,6 +73,52 @@ python3 tools/lambda_kit.py lint /tmp/patch.cs
 ```
 
 `lint` answers `clean`. The other commands are in [`SKILL.md`](skills/outsystems-o11-guarded-codegen/SKILL.md#tools).
+
+## What a generator looks like
+
+A generator is a short Python file. This one sets the title of a screen:
+
+```python
+"""Give the Catalogue screen its title. A repeat run refuses: a title that has a value stops the patch."""
+import sys
+from lambda_kit import find, lint, os_text, require_resolved, require_unset
+
+UI = "ServiceStudio.Plugin.NRWidgets."
+SCREEN = "OutSystems.Model.UI.Mobile.IMobileScreen"
+
+code = "eSpace => {\n" + "\n".join([
+    find("flow", "eSpace.MobileFlows", "MainFlow", "UI flow"),            # stop unless exactly one is found
+    find("screen", f"flow.Nodes.OfType<{SCREEN}>()", "Catalogue", "screen"),
+    find("title", f"screen.GetAllDescendantsOfType<{UI}IExpression>()", "PageTitle", "expression"),
+    require_unset("title.Value", "PageTitle"),                             # stop if someone already set it
+    f"title.SetValue({os_text('New releases')});",                         # the one edit
+    require_resolved("title.Value", "PageTitle"),                          # stop if the expression is broken
+]) + "\n}"
+
+problems = lint(code)
+if problems:
+    sys.exit("\n".join(problems))
+print(code)
+```
+
+It prints the lambda that Service Studio runs. Every lookup and guard comes before the edit, so a module that is not in the expected state is left untouched:
+
+```csharp
+eSpace => {
+var flowFound = eSpace.MobileFlows.Where(flowItem => flowItem.Name == "MainFlow").ToList();
+if (flowFound.Count != 1) throw new Exception("Expected exactly one UI flow named MainFlow, found " + flowFound.Count);
+var flow = flowFound[0];
+// ... the screen and the PageTitle expression are found the same way ...
+if (title.Value != null && !string.IsNullOrEmpty(title.Value.Text) && title.Value.Text != "\"\"")
+    throw new Exception("PageTitle already has a value: " + title.Value.Text);
+title.SetValue("\"New releases\"");
+if (title.Value == null || title.Value.Type == null)
+    throw new Exception("PageTitle did not resolve: " + (title.Value == null ? "(not set)" : title.Value.Text));
+}
+
+```
+
+The agent writes files like this one for you. `lambda_kit.py` gives it the helpers, and [`guides/generators.md`](skills/outsystems-o11-guarded-codegen/guides/generators.md) has a longer example with two languages and a CSS edit.
 
 ## How a change goes
 
@@ -134,11 +185,18 @@ Everything the agent loads is in [`skills/outsystems-o11-guarded-codegen/`](skil
 
 `examples/` holds a worked generator and sample inputs, `checks/` the offline tests, and `evals/` six test tasks for the skill. Every example uses fictional data, mostly a music catalogue; nothing comes from a customer or a real project.
 
+## Limits
+
+- OutSystems 11 only, and Reactive and Mobile modules only. Traditional Web modules are not covered.
+- It builds screens, blocks, client logic and theme CSS. The data model and server logic are left to the vendor's skill.
+- `lint` reads the lambda as text. It catches the shapes it knows and can miss others, so the compile check and the dry run on Studio still decide.
+- The commands in this page are written for macOS and Linux. On Windows use `python` where they say `python3`.
+
 ## What was tested
 
 | Where | Result |
 |---|---|
-| Offline | 110 tests pass |
+| Offline | 111 tests pass |
 | Service Studio 11.55.100 (MCP contract 2) | The example, layout, style and theme tools ran on a real Reactive module in memory, nothing saved |
 | MCP contract 6 | Written for it, and the emitted C# passed the checker that ships with Service Studio. Not run: no contract 6 server was available |
 | Apply, merge and publish | Not run from start to finish |

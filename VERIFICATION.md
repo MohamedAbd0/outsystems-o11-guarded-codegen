@@ -17,7 +17,7 @@ File names are relative to `skills/outsystems-o11-guarded-codegen/`. Every run o
 
 ## Offline
 
-110 tests pass. They include:
+111 tests pass. They include:
 
 - The examples in `guides/generators.md` and `guides/theme.md`, run as written.
 - The exit code of each command line.
