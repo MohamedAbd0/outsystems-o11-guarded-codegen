@@ -6,9 +6,9 @@ You describe the change. The agent writes a Python file that prints one C# lambd
 
 **Status:** written for MCP contract 6 and run on Service Studio 11.55.100 (contract 2) without saving. A full apply, merge and publish has not been run yet: see [What was tested](#what-was-tested).
 
-[![Guarded codegen for OutSystems 11: watch the feature video](media/guarded-codegen.png)](media/guarded-codegen.mp4)
+https://github.com/user-attachments/assets/eb234b7a-bce4-46b3-b075-bccf8049f0bd
 
-**[Watch the feature video](media/guarded-codegen.mp4)** (1:45, sound effects only). It is an animation, not a recording of Service Studio.
+The video shows every feature in 1:45, with sound effects only. It is an animation, not a recording of Service Studio. If it does not play here, [download it](https://github.com/MohamedAbd0/outsystems-o11-guarded-codegen/raw/main/media/guarded-codegen.mp4).
 
 [Install](#install) · [Use](#use) · [What a generator looks like](#what-a-generator-looks-like) · [How a change goes](#how-a-change-goes) · [House rules](#house-rules) · [What is inside](#what-is-inside) · [Limits](#limits) · [What was tested](#what-was-tested) · [Credits](#credits)
 
